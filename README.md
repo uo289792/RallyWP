@@ -1,113 +1,90 @@
 # RallyWP
 
-Introduce los waypoints del roadbook una sola vez y envíalos incrementalmente por Wi-Fi local. Prototipo para pruebas con iPad y Android: solo puntos independientes, sin rutas ni tracks.
+Aplicación web para fotografiar coordenadas de un roadbook, introducir puntos manualmente, revisarlos y exportar GPX. Interfaz sencilla para iPhone, iPad y ordenador. Solo waypoints: no genera líneas, rutas ni tracks y no envía puntos a dispositivos.
 
-## Qué está implementado
+## Reconocimiento gratuito
 
-- Emisor React + TypeScript + Vite, entrada DDM de cinco dígitos por eje, revisión de coordenadas, etapas, edición y aviso de saltos/duplicados.
-- IndexedDB con Dexie: waypoint y outbox en una transacción. La captura continúa aunque el receptor no responda.
-- HTTP local versionado, token, ACK correlacionado, reintentos con backoff e idempotencia por etapa, ID y revisión.
-- GPX 1.1 individual/acumulado y descarga de copia JSON. Compartir archivos cuando el navegador lo permite; descarga como alternativa.
-- Receptor de pruebas Node/TS con persistencia en disco y simulación de pérdida de ACK.
-- Proyecto Android Kotlin con Room, servidor HTTP, servicio en primer plano, web integrada y FileProvider para compartir GPX con aplicaciones externas.
-- GitHub Actions para probar la web y compilar un APK debug descargable como artefacto privado.
+El modo predeterminado es **OCR local con Tesseract.js**, sin clave API ni coste por foto. Las imágenes se procesan en el dispositivo y no se envían a ningún proveedor. El motor y los datos de reconocimiento se sirven desde la propia aplicación, sin CDN.
 
-**Estado real:** web y transporte simulado probados; compilación del APK y lint Android superados en GitHub Actions. La instalación en hardware y la importación real en DMD2/TwoNav siguen pendientes; consulta [el registro](docs/verification.md). No se afirma importación silenciosa ni actualización automática del mapa. Un ACK solo significa recepción persistida.
+1. Pulsa **Hacer foto** o **Elegir fotos**.
+2. Recorta si hay demasiado texto o los dígitos son pequeños.
+3. Pulsa **Analizar**. La aplicación intenta enderezar, ampliar y leer varias zonas.
+4. Asigna los números de waypoint que no se hayan leído. El OCR local no adivina números rodeados ni utiliza números de nota como sustitutos.
+5. Compara los dígitos y hemisferios con la foto ampliada. Corrige o excluye lo que sea necesario.
+6. Marca cada punto como revisado. El GPX se habilita cuando todos los puntos incluidos son válidos y están revisados.
+7. Descarga o comparte el GPX con el selector del sistema. Si compartir archivos no está disponible, utiliza la descarga y Archivos.
 
-## Inicio rápido en Windows
+El OCR puede equivocarse y omitir bloques, incluso si varias lecturas coinciden. No es una certificación de coordenadas. Las fotos inclinadas, borrosas, con letra pequeña, tachaduras o sombras necesitan recorte, revisión o entrada manual. La confianza del motor es una señal de revisión, no una probabilidad de corrección.
 
-Instala **Node.js 22 o superior** y Git. Este proyecto no funciona con Node 16. Desde PowerShell, en la carpeta del proyecto:
+## Mezclar puntos manuales y escaneados
+
+- Mismo número y coordenadas: conserva un solo punto y añade evidencia de la foto.
+- Mismo número con otras coordenadas: conserva ambas versiones, señala el conflicto y bloquea la exportación hasta resolverlo. No sobrescribe el punto manual.
+- OCR sin número pero coordenadas idénticas a un único punto existente: mantiene ese punto y solicita confirmar la asociación.
+- Coordenadas iguales con varios números: no decide automáticamente a cuál corresponde.
+- Un escaneo parcial no borra los puntos anteriores. Corregir un punto anula su estado revisado.
+
+## Uso sin Internet
+
+Abre la aplicación con conexión y pulsa **Preparar OCR para usar sin conexión**. Se descargan el motor y sus datos al navegador y se comprueban tamaño y SHA-256 antes de confirmar la preparación. Mantén la aplicación instalada o su caché. El Service Worker requiere HTTPS o localhost. Sin haber preparado el OCR, el primer reconocimiento necesita conexión para descargar sus archivos, aunque no utiliza una API de pago.
+
+Las fotos, los puntos y las revisiones se conservan en IndexedDB de ese navegador. Los resultados y el estado de su foto se guardan en una única transacción. No se sincronizan entre dispositivos. Usa **Descargar copia de seguridad** y **Recuperar copia JSON** para conservar fotos y puntos; la recuperación añade los datos y solicita revisarlos de nuevo. Descarga una copia antes de borrar los datos del navegador. Se solicita almacenamiento persistente, pero la gestión de almacenamiento de iOS puede eliminar cachés; el modo privado no es apropiado para conservar una etapa. Las actualizaciones esperan a que pulses **Guardar y actualizar**.
+
+## Arrancar en Windows
+
+Requiere **Node.js 22 o superior**. Desde PowerShell en esta carpeta:
 
 ```powershell
-node --version
 npm.cmd ci
 npm.cmd test
 npm.cmd run build
-npm.cmd run receiver
+npm.cmd start
 ```
 
-Abre **http://localhost:8787**. El receptor muestra un token en la consola; cópialo en «Token de sesión». Guarda WP35 con latitud `30 / 42987 / N` y longitud `4 / 21292 / W`. Debe aparecer «Recibido en receptor».
+Abre **http://localhost:8788**. También se incluye `Start-RallyWP.ps1` para comprobar requisitos, compilar y arrancar. La versión anterior con receptor Android está conservada en la etiqueta Git `v0.1-local-receiver`; no forma parte del flujo actual.
 
-El token se genera al arrancar; no se guarda en el navegador. Los waypoints del simulador se conservan en `.data/waypoints.json`. No subas ese directorio al repositorio.
+Para desarrollo: `npm.cmd run dev` en otra consola; Vite sirve en 5173 y envía `/api` al servidor 8788. No hace falta configurar OpenAI para usar el OCR local.
 
-Para desarrollo con recarga automática, abre otra consola y ejecuta:
+## OpenAI opcional, de pago
 
-```powershell
-npm.cmd run dev
-```
+El servidor conserva un adaptador opcional con dos lecturas independientes y comparación. No está activado por defecto. El modo local sigue siendo la selección inicial incluso al configurar una clave.
 
-Abre http://localhost:5173 y configura http://localhost:8787 como receptor. El simulador permite por defecto esos orígenes locales. Para iPad, usa la web servida en 8787; no combines una web HTTPS con una API HTTP.
+1. Crea una clave en [OpenAI API keys](https://platform.openai.com/api-keys).
+2. Copia `.env.example` a `.env` y completa `OPENAI_API_KEY` **solo en el servidor**.
+3. Reinicia `npm.cmd start`.
+4. Aparecerá la opción **OpenAI · de pago**. Solo se llama al proveedor al seleccionarla y pulsar Analizar.
 
-## iPad sin ordenador durante la prueba
+Nunca uses variables `VITE_` para la clave. `.env` no se versiona ni se incluye en Docker. El modelo puede cambiarse con `OPENAI_MODEL` y, opcionalmente, `OPENAI_VERIFY_MODEL`. El ejemplo utiliza un modelo con visión y salidas estructuradas documentadas; hay que verificar su disponibilidad y coste en la cuenta. Las dos lecturas son independientes como solicitudes, pero pueden cometer el mismo error. No eliminan la revisión humana.
 
-1. Compila e instala el APK en Android siguiendo el apartado siguiente.
-2. Conecta iPad y Android a una Wi-Fi o hotspot común sin Internet. Desactiva el aislamiento entre clientes en el punto de acceso si estuviera activado.
-3. En Android, abre RallyWP Receiver e inicia el receptor. Comprueba su notificación activa.
-4. Abre en Safari la dirección `http://IP_DEL_ANDROID:8787` mostrada en la aplicación. La web y API usan el mismo origen.
-5. Introduce el token mostrado en Android. Guarda un punto y comprueba su recepción actualizando la lista en Android.
-6. Desde Android, comparte un GPX individual o de la etapa con DMD2. Comprueba los puntos en su mapa. Para TwoNav, exporta/ comparte el GPX desde Safari o Archivos.
+La API se factura aparte de ChatGPT. No se han ejecutado llamadas de pago durante el desarrollo. Referencias: [visión](https://developers.openai.com/api/docs/guides/images-vision), [salidas estructuradas](https://developers.openai.com/api/docs/guides/structured-outputs), [facturación y primeros pasos](https://developers.openai.com/api/docs/quickstart).
 
-El primer acceso necesita conexión local con el servidor. No hay Service Worker/PWA instalable en este prototipo: no se garantiza que Safari pueda recargar la web si el servidor está inaccesible. Una página ya cargada sigue guardando puntos en IndexedDB si se pierde Wi-Fi. Safari privado, el borrado de datos y la gestión de almacenamiento del sistema pueden afectar a la persistencia; exporta copias. HTTP local transporta el token sin cifrar: utiliza una red de pruebas de confianza, sin abrir puertos a Internet.
+## Usar en iPhone/iPad y desplegar
 
-## Compilar e instalar Android
+Publica la web en un origen **HTTPS** para cámara, compartir archivos, instalación y caché offline. El modo gratuito puede alojarse como sitio estático: el resultado de `apps/web/dist` contiene los archivos web y el motor OCR; no necesita servidor de IA. `localhost` en el teléfono se refiere al propio teléfono, no al ordenador.
 
-Requisitos: **JDK 17** y Android SDK 35 (también puedes abrir `apps/android-receiver` en Android Studio). Se incluye el wrapper para **Gradle 8.9**, con verificación SHA-256 de la distribución oficial; la primera compilación descarga Gradle y las dependencias.
-
-```powershell
-npm.cmd run build
-npm.cmd run android:assets
-# ANDROID_HOME debe apuntar al SDK instalado, o usa local.properties (no versionado).
-.\apps\android-receiver\gradlew.bat -p apps/android-receiver assembleDebug lintDebug
-adb devices
-adb install -r apps/android-receiver/app/build/outputs/apk/debug/app-debug.apk
-```
-
-Si solo usas GitHub: abre **Actions → Comprobaciones y APK debug → ejecución → Artifacts → rallywp-receiver-debug**. El ZIP contiene `app-debug.apk` si el trabajo Android ha terminado correctamente. Una ejecución fallida no proporciona un APK válido.
-
-El servicio `dataSync` mantiene el servidor activo al pasar a DMD2. Android 15 limita ese tipo de servicio a seis horas de actividad en segundo plano en 24 horas; el receptor se detiene al recibir el timeout. Verifica notificaciones, consumo y restricciones de batería en tu dispositivo. No se reinicia automáticamente al encender el teléfono.
-
-Para probar Android desde el PC por USB:
-
-```powershell
-adb forward tcp:8787 tcp:8787
-# Abre http://localhost:8787 (con el simulador Node detenido).
-```
-
-## Recuperación y pruebas de red
-
-```powershell
-# Arranca el simulador perdiendo el primer ACK después de guardar.
-$env:DROP_ACK_ONCE = '1'
-npm.cmd run receiver
-```
-
-El punto queda pendiente en el emisor y se reenvía sin duplicarse. Borra la variable con `Remove-Item Env:DROP_ACK_ONCE` para siguientes arranques. Para conservar un token entre reinicios del simulador, configura `RALLYWP_TOKEN` con al menos 16 caracteres antes de arrancar; no lo escribas en archivos versionados.
-
-Puertos: 8787 receptor/web compilada, 5173 desarrollo. No se modifica automáticamente el firewall. Si el iPad no conecta al PC, revisa la red privada, la IP, el puerto y las reglas de Windows. La alternativa Android no depende del firewall del PC.
-
-## Estructura
+Para el servidor opcional, se incluye Dockerfile. Configura secretos en el alojamiento, no en GitHub ni en el navegador:
 
 ```text
-apps/web                 Emisor táctil
-apps/android-receiver    Aplicación Kotlin/Room y servidor local
-packages/domain          Modelo y validación DDM
-packages/protocol        Mensaje y ACK v1
-packages/gpx             Exportador de waypoints GPX 1.1
-tools/mock-receiver      Simulador HTTP persistente
-fixtures                 WP35, WP36, WP37 y GPX de ejemplo
-tests                    Pruebas de dominio, persistencia, transporte e interfaz
-docs                     Contrato, integraciones y plan de campo
+NODE_ENV=production
+HOST=0.0.0.0
+PORT=8788
+PUBLIC_ORIGIN=https://tu-dominio
+APP_PASSWORD=una-contraseña-larga
+OPENAI_API_KEY=solo-si-quieres-el-modo-de-pago
 ```
 
-## GitHub privado
+El servidor rechaza producción sin HTTPS y contraseña. Usa cookies HttpOnly, SameSite, límite de análisis, dos peticiones simultáneas como máximo, validación de imagen y `store:false` al llamar a OpenAI. La cuota local evita uso accidental, no sustituye los controles de gasto de la cuenta del proveedor.
 
-El repositorio debe crearse **privado**, según la preferencia del propietario. No se incluye licencia pública: decide una licencia antes de distribuirlo. No subas tokens, APK firmados con claves privadas, `.data`, `.env`, `local.properties`, cachés ni `node_modules`.
+## Pruebas y precisión
 
-Si aún no se ha publicado:
+`npm.cmd test` prueba coordenadas, GPX, OCR estructurado, comparación de lecturas, duplicados, conflictos, persistencia, revisión y protección de la API. Las pruebas del adaptador OpenAI usan respuestas simuladas: no miden precisión de visión.
+
+La foto aportada contiene tres WP numerados (35, 36, 37) y dos bloques sin número de WP visible. Las notas 136–140 no deben usarse como números de waypoint. La transcripción humana de referencia está en `fixtures/roadbook-28.expected.json`; la foto permanece local y no se sube a GitHub.
+
+Evaluación real del motor gratuito con la foto local:
 
 ```powershell
-git remote add origin https://github.com/TU_USUARIO/RallyWP.git
-git push -u origin main
+node --import tsx scripts/evaluate-local.mjs RUTA_DE_LA_FOTO.jpg
 ```
 
-Crea el repositorio vacío en GitHub sin README adicional para evitar conflictos. La ejecución inicial de Actions debería probar la web y producir el APK debug. [Plan de campo](docs/ipad-android-test-plan.md) · [Protocolo](docs/protocol.md) · [Integraciones](docs/integrations.md)
+El informe se guarda en `.local/ocr-evaluation.json`. Ese ensayo usa Node/Sharp para preparar la imagen; el navegador usa Canvas y puede dar otro resultado. Consulta [verificación](docs/verification.md). Las pruebas en iPhone/iPad físicos y la precisión del modo OpenAI siguen pendientes.

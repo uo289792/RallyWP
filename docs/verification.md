@@ -1,29 +1,28 @@
-# Verificación local
+# Verificación · versión web 0.2
 
-17 de diciembre de 2026.
+17 de diciembre de 2026. La versión anterior con intercambio entre dispositivos se conserva en `v0.1-local-receiver`.
 
-| Comprobación | Resultado |
-|---|---|
-| TypeScript estricto (`tsc --noEmit`) | Superada |
-| Compilación Vite de producción | Superada |
-| Formulario React | Superada; guarda sin receptor, incrementa WP, conserva grados y enfoca la siguiente entrada |
-| Recorrido manual en Opera contra receptor Node | Superado; WP35 guardado, avance a WP36 y estado «Recibido en receptor» |
-| Dominio y exportación GPX | Superada; ejemplo del brief, límites, XML y revisiones |
-| Persistencia de IndexedDB y outbox | Superada con fake-indexeddb, incluyendo reapertura y validación fallida |
-| Transporte contra servidor HTTP real en loopback | Superada; 80 puntos incrementales, ACK perdido, reenvío, revisión antigua y reinicio |
-| Autenticación / contrato / CORS / conflictos | Superada en simulador |
-| Compilación Android / lint | Superada en GitHub Actions: assembleDebug y lintDebug; APK generado y descargado |
-| Instalación APK en Android | Pendiente; dispositivo no conectado |
-| Safari real / DMD2 / TwoNav | Pendiente; requiere hardware y aplicaciones |
+39 pruebas superadas: coordenadas y límites, GPX solo con wpt, revisión obligatoria, cambios que anulan la revisión, duplicados, conflictos sin sobrescritura, mezcla manual/OCR, persistencia, recuperación JSON, transacciones atómicas, comparación de lecturas, OCR que no inventa dígitos, API protegida y errores del proveedor opcional. Compilación TypeScript estricta y Vite superadas.
 
-Las pruebas Node demuestran el comportamiento del receptor simulado, no el del runtime Android. No se han inventado resultados de campo. No se incluye OCR, cámara, rutas, tracks ni acceso privado a otras aplicaciones.
+## Foto real aportada
 
-13 pruebas automatizadas superadas localmente. La primera ejecución de Actions detectó un lockfile anterior a la creación del workspace del mock; se regeneró antes de repetir CI.
+La referencia humana contiene cinco pares de coordenadas: tres asociados a WP35/36/37 y dos sin número de WP visible. Los números de nota 136–140 no son waypoints.
 
-## Evidencia de entrega
+El ensayo real de Tesseract.js 6 en Node, con recorte, enderezado, ampliación y varias zonas de lectura, recuperó **5 de 5 pares exactos**, con cero pares adicionales en esta imagen. Se compararon grados, minutos y hemisferios contra `fixtures/roadbook-28.expected.json`. Los números de WP no se asignaron automáticamente.
 
-[Ejecución de GitHub Actions](https://github.com/uo289792/RallyWP/actions/runs/50101496288) sobre el commit `0c12520`: trabajo web superado (13 pruebas y build), y Android con `BUILD SUCCESSFUL`, incluyendo `assembleDebug` y `lintDebug`. [Artefacto APK debug](https://github.com/uo289792/RallyWP/actions/runs/50101496288/artifacts/17140290691), accesible con la sesión del propietario del repositorio privado.
+Es un ensayo sobre una sola foto utilizada para ajustar el procesamiento, no una evaluación independiente ni una garantía de precisión. El navegador usa Canvas y puede producir resultados diferentes de Node/Sharp. El detalle se guarda localmente en `.local/ocr-evaluation.json`. La imagen del usuario no se publica.
 
-El APK incluye la web compilada y se ha comprobado la integridad del ZIP de descarga y del APK. Compilar no demuestra instalación, servicio en segundo plano ni importación en DMD2/TwoNav: esas filas permanecen pendientes.
+## Navegador y desconexión
 
-SHA-256 del APK entregado: `9293a30ea028c9f4b9de74bdc14f7fb2b00443181e981258ce02da05d38d79e1`.
+En el navegador de escritorio, sobre la misma foto, Canvas/Tesseract recuperó **4 de 5 pares exactos**, sin pares adicionales incorrectos: faltó el bloque sin número de WP de la nota 139. Se mantiene la revisión de todos los bloques; el resultado de Node no representa la precisión del navegador.
+
+Se preparó el motor con validación de tamaño y SHA-256. Después se apagó el servidor local, se recargó la aplicación y se analizaron fotos usando el motor almacenado. Las fotos y los puntos persistieron; el análisis funcionó y se completó el flujo de revisión de WP35/36/37 y descarga GPX. No se desconectó la red del sistema: se hizo inaccesible el origen local. En anchos emulados de 390 y 820 px no hubo desbordamiento horizontal.
+
+## Pendiente
+
+- Prueba con cámara y Safari en iPhone/iPad físicos.
+- Más fotos no usadas para ajustar el procesamiento: sombras, recortes, distintas tipografías, blur y anotaciones.
+- Comparación con el modo OpenAI, si se configura y autoriza su uso. No se hicieron llamadas de pago: las pruebas de ese adaptador usan respuestas simuladas.
+- Medición de memoria y tiempo del OCR en los dispositivos de campo.
+
+Todos los borradores, también los que coinciden entre lecturas, requieren revisión explícita. El exportador bloquea los puntos sin revisar, inválidos o con número repetido. Una omisión completa puede no detectarse: el operador debe comparar todos los bloques de la foto con la lista.

@@ -1,4 +1,6 @@
 node_modules/
+.local/
+apps/web/public/ocr/
 .npm-cache/
 dist/
 coverage/

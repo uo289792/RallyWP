@@ -1,0 +1,10 @@
+{
+ "description":"Transcripción humana de referencia de la foto aportada. No es salida de IA ni de OCR. La foto no se publica en GitHub.",
+ "blocks":[
+  {"number":35,"noteNumber":136,"latitudeText":"30°42.987'N","longitudeText":"4°21.292'W"},
+  {"number":null,"noteNumber":137,"latitudeText":"30°42.873'N","longitudeText":"4°20.529'W"},
+  {"number":36,"noteNumber":138,"latitudeText":"30°42.993'N","longitudeText":"4°19.506'W"},
+  {"number":null,"noteNumber":139,"latitudeText":"30°43.096'N","longitudeText":"4°18.768'W"},
+  {"number":37,"noteNumber":140,"latitudeText":"30°43.535'N","longitudeText":"4°17.836'W"}
+ ]
+}

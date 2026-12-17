@@ -1,13 +1,104 @@
-import { describe,it,expect } from 'vitest';
-import { createWaypoint,decimal } from '@rallywp/domain';
-import { toGpx } from '@rallywp/gpx';
-import { messageFor,verifyAck } from '@rallywp/protocol';
-export const lat={degrees:30,minutes:'42987',hemisphere:'N' as const};export const lon={degrees:4,minutes:'21292',hemisphere:'W' as const};
-describe('DDM y GPX',()=>{
- it('convierte el ejemplo del roadbook sin perder precisión',()=>{expect(decimal(lat,'lat')).toBeCloseTo(30.71645,10);expect(decimal(lon,'lon')).toBeCloseTo(-4.3548666667,10);});
- it.each([{degrees:90,minutes:'00001',hemisphere:'N' as const},{degrees:30,minutes:'60000',hemisphere:'N' as const},{degrees:30,minutes:'1234',hemisphere:'N' as const},{degrees:-1,minutes:'00000',hemisphere:'N' as const}])('rechaza límites inválidos %j',c=>{expect(()=>decimal(c,'lat')).toThrow();});
- it('valida polos, antimeridiano y hemisferios',()=>{expect(decimal({degrees:90,minutes:'00000',hemisphere:'S'},'lat')).toBe(-90);expect(decimal({degrees:180,minutes:'00000',hemisphere:'W'},'lon')).toBe(-180);expect(()=>decimal(lat,'lon')).toThrow();});
- it('mantiene identidad y aumenta revisión',()=>{const p=createWaypoint('s',35,lat,lon);const updated=createWaypoint('s',35,{...lat,minutes:'42993'},lon,p);expect(updated.id).toBe(p.id);expect(updated.revision).toBe(2);expect(updated.createdAt).toBe(p.createdAt);});
- it('solo exporta waypoints y escapa XML',()=>{const p=createWaypoint('s',35,lat,lon);p.name='WP<&';const gpx=toGpx([p]);expect(gpx).toContain('<name>WP&lt;&amp;</name>');expect(gpx).toContain('lon="-4.3548666667"');expect(gpx).not.toMatch(/<trk|<rte/);});
- it('rechaza ACK de otro punto o revisión',()=>{const m=messageFor(createWaypoint('s',35,lat,lon));expect(()=>verifyAck({protocolVersion:1,type:'ACK',messageId:m.messageId,id:'other',stageId:'s',revision:1,status:'persisted'},m)).toThrow();});
+import { describe, it, expect } from "vitest";
+import {
+  coordinate,
+  makeDraft,
+  reconcile,
+  exportable,
+  problems,
+  warnings,
+} from "@rallywp/domain";
+import { toGpx } from "@rallywp/gpx";
+const point = (
+  number = 35,
+  latitudeText = "30°42.987'N",
+  longitudeText = "4°21.292'W",
+) => makeDraft({ number, latitudeText, longitudeText });
+describe("coordenadas y exportación", () => {
+  it("convierte DDM con precisión y hemisferio", () => {
+    expect(coordinate("30°42.987'N", "lat")).toBeCloseTo(30.71645, 10);
+    expect(coordinate("4°21.292'W", "lon")).toBeCloseTo(-4.3548666667, 10);
+    expect(coordinate("30,716450", "lat")).toBeCloseTo(30.71645, 10);
+  });
+  it.each([
+    "30°42.?87'N",
+    "30°42987'N",
+    "90°00.001'N",
+    "30°60.000'N",
+    "30°42.987'W",
+    "30.71N",
+  ])("no completa ni corrige %s", (s) => {
+    expect(() => coordinate(s, "lat")).toThrow();
+  });
+  it("bloquea un borrador no revisado y solo produce wpt", () => {
+    const p = point();
+    expect(() => exportable([p])).toThrow();
+    p.verified = true;
+    const gpx = toGpx(exportable([p]), "Etapa <1>");
+    expect(gpx).toContain('<wpt lat="30.7164500000"');
+    expect(gpx).toContain("Etapa &lt;1&gt;");
+    expect(gpx).not.toMatch(/<rte|<trk/);
+  });
+  it("no exporta excluidos y requiere al menos un punto", () => {
+    const p = point();
+    p.verified = true;
+    expect(exportable([p, { ...point(36), excluded: true }])).toHaveLength(1);
+    expect(() => exportable([{ ...p, excluded: true }])).toThrow();
+  });
+});
+describe("mezcla de captura manual y fotos", () => {
+  it("un escaneo idéntico no duplica el punto manual ni pierde su revisión", () => {
+    const old = point();
+    old.verified = true;
+    const incoming = {
+      ...point(),
+      source: "camera" as const,
+      evidence: [
+        {
+          photoId: "photo",
+          box: { x: 1, y: 1, width: 20, height: 20 },
+          rawText: "WP35",
+        },
+      ],
+    };
+    const result = reconcile([old], [incoming]);
+    expect(result.matched).toBe(1);
+    expect(result.points).toHaveLength(1);
+    expect(result.points[0].id).toBe(old.id);
+    expect(result.points[0].verified).toBe(true);
+    expect(result.points[0].evidence).toHaveLength(1);
+  });
+  it("compara valores decimales, no solo el formato del texto", () => {
+    const result = reconcile(
+      [point()],
+      [point(35, "30.716450", "-4.3548666667")],
+    );
+    expect(result.matched).toBe(1);
+  });
+  it("no sobrescribe un WP con coordenadas distintas y bloquea ambas versiones", () => {
+    const old = { ...point(), verified: true };
+    const result = reconcile([old], [point(35, "30°42.993'N")]);
+    expect(result.conflicts).toBe(1);
+    expect(result.points).toHaveLength(2);
+    expect(result.points[0].latitudeText).toBe(old.latitudeText);
+    expect(result.points.every((p) => !p.verified)).toBe(true);
+    expect(problems(result.points[0], result.points)).toHaveLength(1);
+    expect(() =>
+      exportable(result.points.map((p) => ({ ...p, verified: true }))),
+    ).toThrow();
+  });
+  it("un escaneo parcial conserva los puntos anteriores", () => {
+    const result = reconcile([point(), point(36)], [point()]);
+    expect(result.points).toHaveLength(2);
+  });
+  it("avisa cuando dos números diferentes tienen las mismas coordenadas", () => {
+    const points = [point(), point(36)];
+    expect(warnings(points[0], points).join()).toContain("WP36");
+  });
+  it("sin número no inventa la secuencia ni deduplica por proximidad", () => {
+    const p = { ...point(), number: null };
+    const result = reconcile([point()], [p]);
+    expect(result.points).toHaveLength(2);
+    expect(result.points[1].number).toBeNull();
+    expect(problems(p, result.points).length).toBeGreaterThan(0);
+  });
 });
