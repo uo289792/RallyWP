@@ -19,3 +19,5 @@ Implementación: adaptador web mediante Web Share API para GPX si el navegador p
 ## Red e iPad
 
 La web empaquetada se sirve desde el mismo Android y puerto que la API. Evita CORS y contenido mixto en ese recorrido. No requiere Internet una vez instaladas las herramientas y aplicaciones. No se distribuye una PWA: el acceso inicial y la recarga necesitan el servidor local disponible. Persistencia IndexedDB y ejecución en segundo plano dependen de Safari y del sistema operativo.
+
+El límite de seis horas del servicio dataSync y su callback de parada están descritos por [Android Developers](https://developer.android.com/about/versions/15/behavior-changes-15). Se aplica a este prototipo al ejecutar en Android 15 o posterior con target 35; debe medirse durante la prueba larga.

@@ -51,13 +51,13 @@ El primer acceso necesita conexión local con el servidor. No hay Service Worker
 
 ## Compilar e instalar Android
 
-Requisitos: **JDK 17**, Android SDK 35 y **Gradle 8.9** (también puedes abrir `apps/android-receiver` en Android Studio y configurar esa versión). No se incluye un wrapper binario descargado sin verificar.
+Requisitos: **JDK 17** y Android SDK 35 (también puedes abrir `apps/android-receiver` en Android Studio). Se incluye el wrapper para **Gradle 8.9**, con verificación SHA-256 de la distribución oficial; la primera compilación descarga Gradle y las dependencias.
 
 ```powershell
 npm.cmd run build
 npm.cmd run android:assets
 # ANDROID_HOME debe apuntar al SDK instalado, o usa local.properties (no versionado).
-gradle -p apps/android-receiver assembleDebug lintDebug
+.\apps\android-receiver\gradlew.bat -p apps/android-receiver assembleDebug lintDebug
 adb devices
 adb install -r apps/android-receiver/app/build/outputs/apk/debug/app-debug.apk
 ```

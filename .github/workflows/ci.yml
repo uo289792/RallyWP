@@ -37,9 +37,7 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-      - run: gradle --no-daemon -p apps/android-receiver assembleDebug lintDebug
+      - run: ./apps/android-receiver/gradlew --no-daemon -p apps/android-receiver assembleDebug lintDebug
       - uses: actions/upload-artifact@v7
         with:
           name: rallywp-receiver-debug

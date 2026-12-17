@@ -33,7 +33,8 @@ class LocalServer(private val context: Context, private val token: String) : Nan
                     if (length !in 1..65536) return error(Response.Status.BAD_REQUEST, "Tamaño no válido")
                     val files = mutableMapOf<String, String>(); session.parseBody(files)
                     val message = JSONObject(files["postData"] ?: "")
-                    require(message.getInt("protocolVersion") == 1 && message.getString("type") == "WAYPOINT_UPSERT")
+                    require(message.get("protocolVersion") is Number && message.getDouble("protocolVersion") == 1.0 && message.get("type") == "WAYPOINT_UPSERT")
+                    require(message.get("messageId") is String)
                     val messageId = message.getString("messageId"); require(messageId.length in 1..128)
                     val p = message.getJSONObject("waypoint"); validate(p)
                     val revision = db.persist(p) // ACK only after Room transaction completes.
@@ -59,16 +60,18 @@ class LocalServer(private val context: Context, private val token: String) : Nan
     }
 }
 private fun positiveInt(p: JSONObject, field: String, max: Int): Int {
+    require(p.get(field) is Number)
     val value = p.getDouble(field); require(value.isFinite() && value % 1.0 == 0.0 && value >= 1 && value <= max)
     return value.toInt()
 }
 private fun validate(p: JSONObject) {
-    for (field in listOf("id", "stageId", "name")) require(p.getString(field).length in 1..128)
+    for (field in listOf("id", "stageId", "name")) require(p.get(field) is String && p.getString(field).length in 1..128)
     positiveInt(p, "number", 99999); positiveInt(p, "revision", Int.MAX_VALUE)
-    for (field in listOf("createdAt", "updatedAt")) Instant.parse(p.getString(field))
+    for (field in listOf("createdAt", "updatedAt")) require(p.get(field) is String && runCatching { Instant.parse(p.getString(field)) }.isSuccess)
     val original = p.getJSONObject("originalCoordinates")
     for ((axis, field, limit) in listOf(Triple("lat", "latitude", 90), Triple("lon", "longitude", 180))) {
         val c = original.getJSONObject(axis); val d = c.getDouble("degrees"); val digits = c.getString("minutes"); val h = c.getString("hemisphere")
+        require(c.get("degrees") is Number && c.get("minutes") is String && c.get("hemisphere") is String && p.get(field) is Number)
         require(d.isFinite() && d % 1.0 == 0.0 && d >= 0 && d <= limit && digits.matches(Regex("[0-9]{5}")))
         val minutes = digits.toInt() / 1000.0
         require(minutes < 60 && (d < limit || minutes == 0.0))
