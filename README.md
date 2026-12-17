@@ -12,7 +12,7 @@ Introduce los waypoints del roadbook una sola vez y envíalos incrementalmente p
 - Proyecto Android Kotlin con Room, servidor HTTP, servicio en primer plano, web integrada y FileProvider para compartir GPX con aplicaciones externas.
 - GitHub Actions para probar la web y compilar un APK debug descargable como artefacto privado.
 
-**Estado real:** la web y el transporte simulado están probados en este entorno. La compilación Android y la importación real en DMD2/TwoNav deben verificarse; consulta [el registro](docs/verification.md). No se afirma importación silenciosa ni actualización automática del mapa. Un ACK solo significa recepción persistida.
+**Estado real:** web y transporte simulado probados; compilación del APK y lint Android superados en GitHub Actions. La instalación en hardware y la importación real en DMD2/TwoNav siguen pendientes; consulta [el registro](docs/verification.md). No se afirma importación silenciosa ni actualización automática del mapa. Un ACK solo significa recepción persistida.
 
 ## Inicio rápido en Windows
 
