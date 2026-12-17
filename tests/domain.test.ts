@@ -29,10 +29,9 @@ describe("coordenadas y exportación", () => {
   ])("no completa ni corrige %s", (s) => {
     expect(() => coordinate(s, "lat")).toThrow();
   });
-  it("bloquea un borrador no revisado y solo produce wpt", () => {
+  it("exporta sin revisión obligatoria y solo produce wpt", () => {
     const p = point();
-    expect(() => exportable([p])).toThrow();
-    p.verified = true;
+    expect(exportable([p])).toHaveLength(1);
     const gpx = toGpx(exportable([p]), "Etapa <1>");
     expect(gpx).toContain('<wpt lat="30.7164500000"');
     expect(gpx).toContain("Etapa &lt;1&gt;");
@@ -99,6 +98,7 @@ describe("mezcla de captura manual y fotos", () => {
     const result = reconcile([point()], [p]);
     expect(result.points).toHaveLength(2);
     expect(result.points[1].number).toBeNull();
-    expect(problems(p, result.points).length).toBeGreaterThan(0);
+    expect(problems(p, result.points)).toHaveLength(0);
+    expect(exportable([p])[0].name).toBe('Punto 1');
   });
 });

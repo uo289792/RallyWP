@@ -10,6 +10,9 @@ export interface Evidence {
   rawText: string;
 }
 export interface Draft {
+  order?: number;
+  projectId?: string;
+  name?: string;
   id: string;
   number: number | null;
   latitudeText: string;
@@ -70,16 +73,14 @@ export function coordinate(text: string, axis: "lat" | "lon"): number {
 }
 export function waypoint(p: Draft): Waypoint {
   if (
-    p.number === null ||
-    !Number.isInteger(p.number) ||
-    p.number < 1 ||
-    p.number > 99999
+    p.number !== null &&
+    (!Number.isInteger(p.number) || p.number < 1 || p.number > 99999)
   )
     throw new Error("Asigna un número de waypoint entre 1 y 99999");
   return {
     id: p.id,
-    number: p.number,
-    name: `WP${p.number}`,
+    number: p.number ?? 0,
+    name: p.name || (p.number === null ? "Punto" : `WP${p.number}`),
     latitude: coordinate(p.latitudeText, "lat"),
     longitude: coordinate(p.longitudeText, "lon"),
   };
@@ -147,8 +148,7 @@ export function reconcile(
   for (const candidate of incoming) {
     if (candidate.source === "camera" && candidate.number === null) {
       const byCoordinates = points.filter(
-        (p) =>
-          !p.excluded && p.number !== null && coordinatesEqual(p, candidate),
+        (p) => !p.excluded && coordinatesEqual(p, candidate),
       );
       if (byCoordinates.length === 1) {
         const old = byCoordinates[0];
@@ -161,7 +161,9 @@ export function reconcile(
         old.issues = [
           ...new Set([
             ...old.issues,
-            `Un escaneo sin número coincide con estas coordenadas. Confirma su asociación con WP${old.number}.`,
+            old.number === null
+              ? "Estas coordenadas coinciden con otro escaneo guardado."
+              : `Un escaneo sin número coincide con las coordenadas de WP${old.number}.`,
           ]),
         ];
         matched++;
@@ -206,11 +208,15 @@ export function reconcile(
 export function exportable(points: Draft[]): Waypoint[] {
   const included = points.filter((p) => !p.excluded);
   if (!included.length) throw new Error("No hay puntos para exportar");
-  if (included.some((p) => !p.verified || problems(p, points).length))
+  if (included.some((p) => problems(p, points).length))
     throw new Error(
-      "Revisa los puntos incluidos y resuelve los conflictos antes de exportar",
+      "Corrige las coordenadas inválidas o los números repetidos antes de exportar",
     );
-  return included.map(waypoint).sort((a, b) => a.number - b.number);
+  return included.map((p, index) => ({
+    ...waypoint(p),
+    name:
+      p.name || (p.number === null ? `Punto ${index + 1}` : `WP${p.number}`),
+  }));
 }
 export function makeDraft(values: Partial<Draft> = {}): Draft {
   return {

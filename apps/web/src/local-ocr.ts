@@ -3,6 +3,7 @@ import { combineLocal, type OcrLine } from "@rallywp/recognition/local";
 import type { Box } from "@rallywp/domain";
 import { decodePhoto } from "./media";
 let worker: Worker | undefined;
+let initializing: Promise<Worker> | undefined;
 let progress: (text: string) => void = () => {};
 const base = new URL("./ocr/", location.href).href;
 export async function prepareOffline(report: (s: string) => void) {
@@ -56,8 +57,8 @@ export async function prepareOffline(report: (s: string) => void) {
 }
 async function getWorker(report: (s: string) => void) {
   progress = report;
-  if (!worker)
-    worker = await createWorker("eng", 1, {
+  if (!worker) {
+    initializing ??= createWorker("eng", 1, {
       workerPath: `${base}worker.min.js`,
       corePath: `${base}core`,
       langPath: base,
@@ -67,6 +68,12 @@ async function getWorker(report: (s: string) => void) {
           progress(`Leyendo coordenadas: ${Math.round(m.progress * 100)} %`);
       },
     });
+    try {
+      worker = await initializing;
+    } finally {
+      initializing = undefined;
+    }
+  }
   return worker;
 }
 interface Area {
@@ -76,6 +83,7 @@ interface Area {
   height: number;
   angle: number;
   fixed: boolean;
+  normalize?: boolean;
 }
 function render(image: HTMLImageElement, area: Area) {
   const { width: w, height: h, angle } = area;
@@ -107,14 +115,54 @@ function render(image: HTMLImageElement, area: Area) {
   canvas.width = Math.round(cw * scale);
   canvas.height = Math.round(ch * scale);
   const out = canvas.getContext("2d", { willReadFrequently: true })!;
+  out.imageSmoothingQuality = "high";
   out.drawImage(rotated, left, top, cw, ch, 0, 0, canvas.width, canvas.height);
   const pixels = out.getImageData(0, 0, canvas.width, canvas.height);
+  const histogram = new Uint32Array(256);
+  if (area.normalize)
+    for (let i = 0; i < pixels.data.length; i += 4)
+      histogram[
+        Math.round(
+          0.299 * pixels.data[i] +
+            0.587 * pixels.data[i + 1] +
+            0.114 * pixels.data[i + 2],
+        )
+      ]++;
+  const total = pixels.data.length / 4;
+  let low = 0,
+    high = 255,
+    count = 0;
+  if (area.normalize) {
+    for (let i = 0; i < 256; i++) {
+      count += histogram[i];
+      if (count >= total * 0.01) {
+        low = i;
+        break;
+      }
+    }
+    count = 0;
+    for (let i = 255; i >= 0; i--) {
+      count += histogram[i];
+      if (count >= total * 0.01) {
+        high = i;
+        break;
+      }
+    }
+  }
   for (let i = 0; i < pixels.data.length; i += 4) {
     const gray =
       0.299 * pixels.data[i] +
       0.587 * pixels.data[i + 1] +
       0.114 * pixels.data[i + 2];
-    const value = Math.max(0, Math.min(255, (gray - 115) * 1.25 + 128));
+    const value = Math.max(
+      0,
+      Math.min(
+        255,
+        area.normalize
+          ? ((gray - low) * 255) / Math.max(1, high - low)
+          : (gray - 115) * 1.25 + 128,
+      ),
+    );
     pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = value;
   }
   out.putImageData(pixels, 0, 0);
@@ -208,12 +256,23 @@ async function runLocal(
         fixed: true,
       });
   else areas.push({ ...areas[0], angle: angle + 0.015 });
-  const passes: OcrLine[][] = [];
+  // Conserva también la lectura completa: no todos los roadbooks colocan las coordenadas a la derecha.
+  const passes: OcrLine[][] = [
+    lines(initial.data, (b) => ({
+      x: (b.x0 / width) * 1000,
+      y: (b.y0 / height) * 1000,
+      width: ((b.x1 - b.x0) / width) * 1000,
+      height: ((b.y1 - b.y0) / height) * 1000,
+    })),
+  ];
+  const extra = areas.map((area) => ({ ...area, normalize: true }));
+  areas.push(...extra);
   for (let i = 0; i < areas.length; i++) {
     report(`Analizando zona ${i + 1} de ${areas.length}…`);
     const input = render(image, areas[i]);
     await w.setParameters({
-      tessedit_pageseg_mode: i === 0 ? PSM.SPARSE_TEXT : PSM.SINGLE_BLOCK,
+      tessedit_pageseg_mode:
+        i === 0 || i === extra.length ? PSM.SPARSE_TEXT : PSM.SINGLE_BLOCK,
     });
     const { data } = await w.recognize(
       input.canvas,
@@ -239,10 +298,10 @@ export async function recognizeLocal(
           () =>
             reject(
               new Error(
-                "El análisis ha tardado demasiado. La foto está guardada: recorta uno o dos bloques y vuelve a intentarlo.",
+                "El análisis ha tardado demasiado. La foto está guardada: prueba con una foto de menos bloques o reintenta.",
               ),
             ),
-          120000,
+          240000,
         );
       }),
     ]);

@@ -81,3 +81,12 @@ it("una coincidencia ambigua con varios WP no asigna un número automáticamente
   ).drafts;
   expect(reconcile([a, b], local).points).toHaveLength(3);
 });
+it("fotos diferentes de las mismas coordenadas sin número no duplican un único punto existente", () => {
+  const lines = [line("30°42.987'N", 200), line("4°21.292'W", 220)];
+  const a = combineLocal([lines], "photo-a").drafts,
+    b = combineLocal([lines], "photo-b").drafts;
+  const result = reconcile(a, b);
+  expect(result.points).toHaveLength(1);
+  expect(result.points[0].number).toBeNull();
+  expect(result.points[0].evidence).toHaveLength(2);
+});

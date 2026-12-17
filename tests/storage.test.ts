@@ -1,99 +1,94 @@
 import "fake-indexeddb/auto";
+import Dexie from "dexie";
 import { it, expect } from "vitest";
 import { makeDraft } from "@rallywp/domain";
 import { RallyDb } from "../apps/web/src/db";
-import { restoreBackup } from "../apps/web/src/backup";
-it("reabre puntos y detecta duplicados entre manual e IA; editar anula la revisión", async () => {
+it("migra los puntos y fotos anteriores a un archivo sin perderlos", async () => {
   const name = crypto.randomUUID();
-  let db = new RallyDb(name);
-  try {
-    const p = makeDraft({
-      number: 35,
-      latitudeText: "30°42.987'N",
-      longitudeText: "4°21.292'W",
-      verified: true,
-    });
-    await db.points.put(p);
-    db.close();
-    db = new RallyDb(name);
-    expect(await db.points.count()).toBe(1);
-    const result = await db.importPoints([
-      { ...p, id: crypto.randomUUID(), source: "camera", verified: false },
-    ]);
-    expect(result.matched).toBe(1);
-    expect(await db.points.count()).toBe(1);
-    await db.edit(p.id, { latitudeText: "30°42.993'N" });
-    expect((await db.points.get(p.id))?.verified).toBe(false);
-  } finally {
-    await db.delete();
-  }
-});
-it("no guarda resultados sueltos si falta la foto original", async () => {
-  const db = new RallyDb(crypto.randomUUID());
-  try {
-    await expect(
-      db.storeAnalysis("missing", [makeDraft()], []),
-    ).rejects.toThrow("foto original");
-    expect(await db.points.count()).toBe(0);
-  } finally {
-    await db.delete();
-  }
-});
-it("guarda análisis y estado de la foto en la misma transacción", async () => {
-  const db = new RallyDb(crypto.randomUUID());
-  try {
-    await db.photos.put({
+  const legacy = new Dexie(name);
+  legacy
+    .version(1)
+    .stores({ points: "id", photos: "id,createdAt,state", settings: "key" });
+  await legacy.table("points").add(makeDraft({ id: "old", number: 35 }));
+  await legacy
+    .table("photos")
+    .add({
       id: "photo",
-      name: "test",
-      blob: new Blob(["test"]),
-      createdAt: new Date().toISOString(),
+      name: "Original",
+      blob: new Blob(["original"]),
       state: "pending",
+      createdAt: "2026",
       warnings: [],
     });
-    await db.storeAnalysis("photo", [makeDraft({ number: 35 })], ["Revisar"]);
-    expect(await db.points.count()).toBe(1);
-    expect((await db.photos.get("photo"))?.state).toBe("analyzed");
+  legacy.close();
+  const db = new RallyDb(name);
+  try {
+    const projects = await db.projects.toArray();
+    expect(projects).toHaveLength(1);
+    expect((await db.points.get("old"))?.projectId).toBe(projects[0].id);
+    expect((await db.photos.get("photo"))?.projectId).toBe(projects[0].id);
   } finally {
     await db.delete();
   }
 });
-it("recupera una copia sin borrar puntos existentes y exige revisar los recuperados", async () => {
+it("deduplica dentro del archivo y conserva puntos iguales de archivos diferentes", async () => {
   const db = new RallyDb(crypto.randomUUID());
   try {
-    const old = makeDraft({
-      number: 35,
-      latitudeText: "30°42.987'N",
-      longitudeText: "4°21.292'W",
-      verified: true,
-    });
-    await db.points.put(old);
-    const recovered = makeDraft({
-      number: 36,
-      latitudeText: "30°42.993'N",
-      longitudeText: "4°19.506'W",
-      verified: true,
-    });
-    await restoreBackup(db, {
-      version: 2,
-      title: "Prueba",
-      points: [recovered],
-      photos: [],
-    });
+    const a = await db.createProject("A"),
+      b = await db.createProject("B");
+    const p = () =>
+      makeDraft({
+        number: 35,
+        latitudeText: "30.716450",
+        longitudeText: "-4.3548666667",
+      });
+    await db.importPoints([p()], a.id);
+    const r = await db.importPoints([p()], a.id);
+    await db.importPoints([p()], b.id);
+    expect(r.matched).toBe(1);
     expect(await db.points.count()).toBe(2);
-    const point = (await db.points.toArray()).find((p) => p.number === 36)!;
-    expect(point.verified).toBe(false);
-    expect(point.id).not.toBe(recovered.id);
+    await db.deleteProject(a.id);
+    expect(await db.points.count()).toBe(1);
+    expect((await db.points.toArray())[0].projectId).toBe(b.id);
   } finally {
     await db.delete();
   }
 });
-it("rechaza una copia incompleta sin modificar la base", async () => {
+it("eliminar una foto conserva sus puntos y descarta resultados tardíos del OCR", async () => {
   const db = new RallyDb(crypto.randomUUID());
   try {
+    const p = await db.createProject("A");
+    await db.photos.add({
+      id: "photo",
+      projectId: p.id,
+      name: "foto",
+      blob: new Blob(),
+      state: "pending",
+      createdAt: "2026",
+      warnings: [],
+    });
+    await db.storeAnalysis(
+      "photo",
+      [
+        makeDraft({
+          evidence: [
+            {
+              photoId: "photo",
+              box: { x: 1, y: 1, width: 1, height: 1 },
+              rawText: "test",
+            },
+          ],
+        }),
+      ],
+      [],
+    );
+    await db.deletePhoto("photo");
+    expect(await db.points.count()).toBe(1);
+    expect((await db.points.toArray())[0].evidence).toHaveLength(0);
     await expect(
-      restoreBackup(db, { version: 2, points: [] }),
+      db.storeAnalysis("photo", [makeDraft()], []),
     ).rejects.toThrow();
-    expect(await db.points.count()).toBe(0);
+    expect(await db.points.count()).toBe(1);
   } finally {
     await db.delete();
   }
