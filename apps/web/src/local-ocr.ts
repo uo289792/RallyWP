@@ -2,6 +2,13 @@ import { createWorker, PSM, type Page, type Worker } from "tesseract.js";
 import { combineLocal, type OcrLine } from "@rallywp/recognition/local";
 import type { Box } from "@rallywp/domain";
 import { decodePhoto } from "./media";
+import {
+  detectCircles,
+  attachWaypointNumbers,
+  confirmMarkerNumber,
+  type DigitReading,
+  type NumberMarker,
+} from "@rallywp/recognition/markers";
 let worker: Worker | undefined;
 let initializing: Promise<Worker> | undefined;
 let progress: (text: string) => void = () => {};
@@ -84,6 +91,7 @@ interface Area {
   angle: number;
   fixed: boolean;
   normalize?: boolean;
+  scale?: number;
 }
 function render(image: HTMLImageElement, area: Area) {
   const { width: w, height: h, angle } = area;
@@ -111,7 +119,7 @@ function render(image: HTMLImageElement, area: Area) {
     top = area.fixed ? area.top : 0,
     cw = area.fixed ? w : rw,
     ch = area.fixed ? h : rh;
-  const scale = Math.min(2.7, 2400 / cw);
+  const scale = Math.min(area.scale ?? 2.7, 2400 / cw);
   canvas.width = Math.round(cw * scale);
   canvas.height = Math.round(ch * scale);
   const out = canvas.getContext("2d", { willReadFrequently: true })!;
@@ -217,6 +225,7 @@ async function runLocal(
   await w.setParameters({
     tessedit_pageseg_mode: PSM.SPARSE_TEXT,
     preserve_interword_spaces: "1",
+    tessedit_char_whitelist: "",
   });
   report("Calculando la inclinación de la página…");
   const initial = await w.recognize(
@@ -282,7 +291,110 @@ async function runLocal(
     passes.push(lines(data, input.map));
     input.canvas.width = input.canvas.height = 1;
   }
-  return combineLocal(passes, photoId);
+  const result = combineLocal(passes, photoId);
+  try {
+    report("Buscando números de waypoint rodeados por un círculo…");
+    const source = document.createElement("canvas"),
+      ratio = Math.min(1, 1600 / Math.max(width, height));
+    source.width = Math.round(width * ratio);
+    source.height = Math.round(height * ratio);
+    const context = source.getContext("2d", { willReadFrequently: true })!;
+    context.drawImage(image, 0, 0, source.width, source.height);
+    const pixels = context.getImageData(0, 0, source.width, source.height);
+    const circles = detectCircles(
+      pixels,
+      result.drafts.map((p) => p.evidence[0].box),
+    );
+    const markers: NumberMarker[] = [];
+    for (let i = 0; i < Math.min(circles.length, 30); i++) {
+      report(
+        `Leyendo número de waypoint ${i + 1} de ${Math.min(circles.length, 30)}…`,
+      );
+      const circle = circles[i];
+      const readings: DigitReading[] = [];
+      const crops = [
+        { left: 0.09, top: 0.16, width: 0.82, height: 0.68, scale: 6 },
+        { left: 0.08, top: 0.2, width: 0.84, height: 0.6, scale: 6 },
+      ];
+      for (let variant = 0; variant < crops.length; variant++) {
+        const crop = crops[variant];
+        const input = render(image, {
+          left: (circle.x + circle.width * crop.left) / ratio,
+          top: (circle.y + circle.height * crop.top) / ratio,
+          width: (circle.width * crop.width) / ratio,
+          height: (circle.height * crop.height) / ratio,
+          angle,
+          fixed: false,
+          normalize: true,
+          scale: crop.scale,
+        });
+        const padded = document.createElement("canvas");
+        padded.width = input.canvas.width + 40;
+        padded.height = input.canvas.height + 40;
+        const ctx = padded.getContext("2d")!;
+        ctx.fillStyle = "white";
+        ctx.fillRect(0, 0, padded.width, padded.height);
+        ctx.drawImage(input.canvas, 20, 20);
+        for (const mode of [PSM.SINGLE_WORD, PSM.SINGLE_LINE]) {
+          await w.setParameters({
+            tessedit_pageseg_mode: mode,
+            tessedit_char_whitelist: "0123456789",
+          });
+          const { data } = await w.recognize(padded);
+          const text = data.text.trim();
+          if (/^[1-9]\d{0,4}$/.test(text))
+            readings.push({
+              number: Number(text),
+              confidence: data.confidence,
+              variant,
+            });
+        }
+        input.canvas.width =
+          input.canvas.height =
+          padded.width =
+          padded.height =
+            1;
+      }
+      const confirmed = confirmMarkerNumber(readings);
+      if (confirmed)
+        markers.push({
+          ...confirmed,
+          box: {
+            x: (circle.x / source.width) * 1000,
+            y: (circle.y / source.height) * 1000,
+            width: (circle.width / source.width) * 1000,
+            height: (circle.height / source.height) * 1000,
+          },
+        });
+    }
+    source.width = source.height = 1;
+    await w.setParameters({ tessedit_char_whitelist: "" });
+    const drafts = attachWaypointNumbers(result.drafts, markers);
+    const numbered = drafts.filter((p) => p.number !== null).length;
+    return {
+      ...result,
+      drafts,
+      warnings: [
+        `OCR local: ${drafts.length} pares completos; ${numbered} números de waypoint detectados dentro de círculos.`,
+        ...(numbered < drafts.length
+          ? [
+              "Los puntos sin un círculo y un número legibles conservan el número vacío. No se utilizan números de nota ni se completa la secuencia.",
+            ]
+          : []),
+        ...result.warnings.slice(1),
+      ],
+    };
+  } catch {
+    await w.terminate().catch(() => {});
+    worker = undefined;
+    return {
+      ...result,
+      warnings: [
+        ...result.warnings,
+        "Se han conservado las coordenadas, pero no se pudo completar la lectura de números. Puedes reanalizar la foto o editarlos.",
+      ],
+    };
+  }
 }
 export async function recognizeLocal(
   blob: Blob,

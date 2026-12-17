@@ -13,6 +13,7 @@ import { db, type Photo, type Project } from "./db";
 import { download, preparePhoto } from "./media";
 import { parseGpx } from "./gpx-import";
 import { ScanQueue } from "./scan-queue";
+import { CoordinateFields } from "./coordinate-fields";
 import "./styles.css";
 
 const safeName = (s: string) =>
@@ -40,7 +41,6 @@ export function App() {
   const [saving, setSaving] = useState(0);
   const [progress, setProgress] = useState<Record<string, string>>({});
   const [uploads, setUploads] = useState(0);
-  const [showFiles, setShowFiles] = useState(false);
   const [showPhotos, setShowPhotos] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget>();
   const [engine, setEngine] = useState<"local" | "openai">("local");
@@ -88,7 +88,6 @@ export function App() {
   function selectProject(p: Project) {
     setActive(p.id);
     setTitle(p.name);
-    setShowFiles(false);
     setNotice("");
     setError("");
     persist(() => db.settings.put({ key: "activeProject", value: p.id }));
@@ -284,12 +283,6 @@ export function App() {
         <span className="connection">
           {offline ? "Sin conexión" : "Guardado local"}
         </span>
-        <button
-          onClick={() => setShowFiles((v) => !v)}
-          aria-expanded={showFiles}
-        >
-          Mis archivos <span>{projects.length}</span>
-        </button>
       </header>
       <main>
         {error && (
@@ -328,55 +321,37 @@ export function App() {
             </button>
           </div>
         )}
-        {showFiles && (
-          <section className="library" aria-label="Mis archivos">
-            <div className="section-title">
-              <h2>Mis archivos</h2>
-              <button onClick={() => void attempt(newFile)}>
-                Nuevo archivo
-              </button>
-            </div>
-            <div className="file-list">
-              {projects.map((p) => (
-                <article
-                  key={p.id}
-                  className={p.id === active ? "active-file" : ""}
-                >
+        <section className="workspace" aria-label="Archivo abierto">
+          <div className="file-switcher">
+            <div className="file-tabs-container">
+              <span>Mis archivos</span>
+              <nav className="file-tabs" aria-label="Archivos guardados">
+                {projects.map((p) => (
                   <button
-                    className="file-open"
+                    key={p.id}
+                    aria-current={p.id === active ? "page" : undefined}
+                    className={p.id === active ? "is-active" : ""}
+                    title={p.name}
                     onClick={() => selectProject(p)}
                   >
-                    <strong>{p.name}</strong>
-                    <small>
-                      {
-                        allPoints.filter(
-                          (x) => x.projectId === p.id && !x.excluded,
-                        ).length
-                      }{" "}
-                      puntos ·{" "}
-                      {allPhotos.filter((x) => x.projectId === p.id).length}{" "}
-                      fotos
-                    </small>
+                    {p.name}
                   </button>
-                  <button
-                    className="delete"
-                    aria-label={`Eliminar archivo ${p.name}`}
-                    onClick={() =>
-                      setDeleteTarget({
-                        type: "project",
-                        id: p.id,
-                        name: p.name,
-                      })
-                    }
-                  >
-                    Eliminar
-                  </button>
-                </article>
-              ))}
+                ))}
+              </nav>
             </div>
-          </section>
-        )}
-        <section className="workspace" aria-label="Archivo abierto">
+            <button onClick={() => void attempt(newFile)} disabled={!ready}>
+              Nuevo archivo
+            </button>
+            <button
+              className="delete"
+              onClick={() =>
+                setDeleteTarget({ type: "project", id: active, name: title })
+              }
+              disabled={!ready}
+            >
+              Eliminar archivo
+            </button>
+          </div>
           <div className="file-title">
             <label className="file-name">
               Nombre del archivo
@@ -398,9 +373,6 @@ export function App() {
             </button>
           </div>
           <div className="file-actions">
-            <button onClick={() => void attempt(newFile)} disabled={!ready}>
-              Nuevo archivo
-            </button>
             <label className="button">
               Importar GPX
               <input
@@ -431,7 +403,7 @@ export function App() {
         </section>
         <section className="capture" aria-label="Añadir puntos">
           <div className="capture-actions">
-            <label className="button primary">
+            <label className="button">
               Hacer foto
               <input
                 type="file"
@@ -542,7 +514,7 @@ export function App() {
                   <th>Punto</th>
                   <th>Latitud</th>
                   <th>Longitud</th>
-                  <th>Detalle</th>
+                  <th>Observaciones</th>
                   <th>
                     <span className="sr-only">Acciones</span>
                   </th>
@@ -555,7 +527,6 @@ export function App() {
                     point={p}
                     index={i}
                     points={included}
-                    photos={photos}
                     edit={edit}
                     remove={() =>
                       setDeleteTarget({
@@ -572,9 +543,9 @@ export function App() {
             </table>
           )}
           <p className="help">
-            Edita directamente en la tabla. No hace falta validar los puntos. El
-            OCR puede omitir o confundir dígitos; los puntos sin número se
-            exportan como «Punto 1», «Punto 2»…
+            Introduce grados, minutos y decimales; elige el hemisferio en el
+            selector. El OCR puede omitir o confundir dígitos; los puntos sin
+            número se exportan como «Punto 1», «Punto 2»…
           </p>
         </section>
         {showPhotos && (
@@ -713,14 +684,12 @@ function PointRow({
   point: p,
   index,
   points,
-  photos,
   edit,
   remove,
 }: {
   point: Draft;
   index: number;
   points: Draft[];
-  photos: Photo[];
   edit: (p: Draft, patch: Partial<Draft>) => void;
   remove: () => void;
 }) {
@@ -730,6 +699,13 @@ function PointRow({
     lat: p.latitudeText,
     lon: p.longitudeText,
   });
+  useEffect(() => {
+    if (
+      document.activeElement?.getAttribute("aria-label") !==
+      `Número del punto ${index + 1}`
+    )
+      setValues((v) => ({ ...v, number: p.number?.toString() || "" }));
+  }, [p.number, index]);
   // El estado de la fila evita que las notificaciones de IndexedDB muevan el cursor.
   function change(field: keyof typeof values, value: string) {
     if (field === "number") {
@@ -751,12 +727,13 @@ function PointRow({
     }
   }
   const errors = problems(p, points);
-  const photo = photos.find((x) => p.evidence.some((e) => e.photoId === x.id));
   return (
     <tr className={p.excluded ? "excluded" : errors.length ? "invalid" : ""}>
       <td data-label="Punto">
         <div className="point-identity">
-          <span className="row-index">{index + 1}</span>
+          <span className="point-label">
+            {p.number !== null ? `WP${p.number}` : `Punto ${index + 1}`}
+          </span>
           <input
             aria-label={`Número del punto ${index + 1}`}
             type="number"
@@ -776,31 +753,22 @@ function PointRow({
         )}
       </td>
       <td data-label="Latitud">
-        <input
-          aria-label={`Latitud del punto ${index + 1}`}
-          className="coordinate"
-          autoCapitalize="characters"
-          spellCheck={false}
-          placeholder="30°42.987'N"
+        <CoordinateFields
+          label={`Latitud del punto ${index + 1}`}
+          axis="lat"
           value={values.lat}
-          onChange={(e) => change("lat", e.target.value)}
+          onChange={(value) => change("lat", value)}
         />
       </td>
       <td data-label="Longitud">
-        <input
-          aria-label={`Longitud del punto ${index + 1}`}
-          className="coordinate"
-          autoCapitalize="characters"
-          spellCheck={false}
-          placeholder="4°21.292'W"
+        <CoordinateFields
+          label={`Longitud del punto ${index + 1}`}
+          axis="lon"
           value={values.lon}
-          onChange={(e) => change("lon", e.target.value)}
+          onChange={(value) => change("lon", value)}
         />
       </td>
       <td data-label="Detalle" className="point-detail">
-        <small>
-          {photo?.name || (p.source === "camera" ? "OCR" : "Manual / GPX")}
-        </small>
         {errors.length > 0 && (
           <small className="inline-error">{errors.join(". ")}</small>
         )}

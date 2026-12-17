@@ -146,6 +146,33 @@ export function reconcile(
     matched = 0,
     conflicts = 0;
   for (const candidate of incoming) {
+    if (candidate.source === "camera" && candidate.number !== null) {
+      const byCoordinates = points.filter(
+        (p) => !p.excluded && coordinatesEqual(p, candidate),
+      );
+      if (byCoordinates.length === 1 && byCoordinates[0].number === null) {
+        const old = byCoordinates[0];
+        old.number = candidate.number;
+        old.verified = false;
+        old.evidence.push(
+          ...candidate.evidence.filter(
+            (e) => !old.evidence.some((x) => x.photoId === e.photoId),
+          ),
+        );
+        // Al reanalizar la misma foto, sustituye la evidencia incompleta por la lectura numerada.
+        old.evidence = old.evidence.map(
+          (e) => candidate.evidence.find((x) => x.photoId === e.photoId) ?? e,
+        );
+        old.issues = [
+          ...new Set([
+            ...old.issues.filter((s) => !s.startsWith("OCR local: asigna")),
+            ...candidate.issues,
+          ]),
+        ];
+        matched++;
+        continue;
+      }
+    }
     if (candidate.source === "camera" && candidate.number === null) {
       const byCoordinates = points.filter(
         (p) => !p.excluded && coordinatesEqual(p, candidate),

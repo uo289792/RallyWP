@@ -28,12 +28,15 @@ it("permite editar y exportar sin validaciones; los archivos aíslan sus puntos"
   const add = screen.getByRole("button", { name: "Añadir punto" });
   await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(add);
-  fireEvent.change(await screen.findByLabelText("Latitud del punto 1"), {
-    target: { value: "30°42.987'N" },
-  });
-  fireEvent.change(screen.getByLabelText("Longitud del punto 1"), {
-    target: { value: "4°21.292'W" },
-  });
+  for (const [axis, values] of [
+    ["Latitud", ["30", "42", "987"]],
+    ["Longitud", ["4", "21", "292"]],
+  ] as const)
+    for (const [i, part] of ["grados", "minutos", "decimales"].entries())
+      fireEvent.change(
+        await screen.findByLabelText(`${axis} del punto 1: ${part}`),
+        { target: { value: values[i] } },
+      );
   await waitFor(() =>
     expect(
       (

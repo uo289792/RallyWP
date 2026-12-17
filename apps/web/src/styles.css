@@ -670,3 +670,398 @@ footer p {
     animation: none;
   }
 }
+
+/* Controles neutros: la acción se entiende por su etiqueta. */
+.file-tabs-container {
+  flex-basis: 100%;
+  min-width: 0;
+  font-size: 12px;
+  color: #667080;
+}
+.file-tabs {
+  display: flex;
+  gap: 7px;
+  overflow-x: auto;
+  padding: 7px 2px 9px;
+  scrollbar-width: thin;
+}
+.file-tabs button {
+  flex: 0 0 auto;
+  max-width: 230px;
+  display: block;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 450;
+  background: #f8f9fb;
+  min-height: 44px;
+}
+.file-tabs button.is-active {
+  font-weight: 650;
+  border-color: #485a70;
+  background: #e9edf3;
+  color: #202936;
+}
+:root {
+  color: #202936;
+  background: #f4f5f7;
+}
+button,
+.button {
+  color: #26303c;
+  border-color: #cdd2d8;
+  background: #fff;
+}
+button:hover,
+.button:hover {
+  background: #f0f2f5;
+}
+.primary {
+  background: #26303c;
+  color: white;
+  border-color: #26303c;
+}
+.primary:hover {
+  background: #131b26;
+}
+.delete {
+  color: #8f3030;
+  background: transparent;
+}
+.danger {
+  background: #9e3030;
+  color: #fff;
+  border-color: #9e3030;
+}
+input:focus,
+button:focus-visible,
+select:focus,
+.button:focus-within {
+  outline-color: #526c8d;
+}
+.connection,
+.save-state,
+.help,
+footer p,
+.capture p {
+  color: #667080;
+}
+.message,
+.queue {
+  background: #eef1f5;
+  border-color: #dbe0e6;
+  color: #364457;
+}
+.queue small {
+  color: #617083;
+}
+.spinner {
+  border-color: #d3d9e2;
+  border-top-color: #425c7a;
+}
+.file-switcher {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid #e3e6eb;
+  padding-bottom: 18px;
+  margin-bottom: 18px;
+}
+.file-switcher > label {
+  flex: 1;
+  min-width: 170px;
+  font-size: 12px;
+  color: #667080;
+}
+.file-switcher select {
+  display: block;
+  font-weight: 600;
+  margin-top: 6px;
+  max-width: 620px;
+}
+.file-switcher button {
+  font-size: 13px;
+}
+.points-section {
+  background: #f7f8fa;
+}
+.points-table {
+  border-collapse: separate;
+  border-spacing: 0 12px;
+}
+.points-table th:first-child {
+  width: 125px;
+}
+.points-table th:nth-child(2),
+.points-table th:nth-child(3) {
+  width: 29%;
+}
+.points-table th:last-child {
+  width: 75px;
+}
+.points-table td {
+  background: white;
+  border-top: 1px solid #dce1e8;
+  border-bottom: 1px solid #dce1e8;
+  padding: 18px 10px;
+}
+.points-table td:first-child {
+  border-left: 1px solid #dce1e8;
+  border-radius: 10px 0 0 10px;
+}
+.points-table td:last-child {
+  border-right: 1px solid #dce1e8;
+  border-radius: 0 10px 10px 0;
+}
+.point-identity {
+  display: block;
+}
+.point-label {
+  display: block;
+  font-size: 15px;
+  font-weight: 650;
+  margin-bottom: 9px;
+  color: #26303c;
+}
+.point-identity input {
+  max-width: 100px;
+}
+.coordinate-fields {
+  padding: 0;
+  border: 0;
+  margin: 0;
+  min-width: 0;
+}
+.coordinate-blocks {
+  display: grid;
+  grid-template-columns:
+    minmax(38px, 0.8fr) minmax(38px, 0.8fr) minmax(56px, 1.1fr)
+    minmax(85px, 1.5fr);
+  gap: 5px;
+}
+.coordinate-blocks label {
+  font-size: 10px;
+  color: #737e8d;
+  min-width: 0;
+  letter-spacing: 0;
+}
+.points-table .coordinate-blocks input,
+.coordinate-blocks input,
+.coordinate-blocks select {
+  margin-top: 5px;
+  font:
+    500 15px ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+  text-align: center;
+  padding: 9px 3px;
+  background: white;
+  border-color: #cdd4dd;
+  min-height: 44px;
+  width: 100%;
+}
+.coordinate-blocks select {
+  font:
+    13px -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+  text-align: left;
+  padding-left: 6px;
+}
+.coordinate-fields output {
+  display: block;
+  font:
+    500 15px ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+  color: #2c3b4e;
+  white-space: nowrap;
+  margin-top: 10px;
+  letter-spacing: 0.1px;
+}
+.point-detail:empty {
+  display: none;
+}
+.point-detail small {
+  color: #677181;
+}
+.points-table .row-actions button {
+  margin-top: 20px;
+}
+@media (max-width: 1099px) {
+  .points-table,
+  .points-table tbody {
+    display: block;
+    width: 100%;
+  }
+  .points-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+  }
+  .points-table tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px 24px;
+    border: 1px solid #dce1e8;
+    border-radius: 10px;
+    padding: 18px;
+    margin-bottom: 14px;
+    background: white;
+  }
+  .points-table td,
+  .points-table td:first-child,
+  .points-table td:last-child {
+    display: block;
+    border: 0;
+    padding: 0;
+    border-radius: 0;
+    min-width: 0;
+  }
+  .points-table td:before {
+    content: attr(data-label);
+    font-size: 12px;
+    font-weight: 600;
+    color: #526174;
+    display: block;
+    margin-bottom: 9px;
+  }
+  .points-table td:first-child {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .points-table td:first-child:before {
+    display: none;
+  }
+  .points-table td:nth-child(2) {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .points-table td:nth-child(3) {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .points-table td:nth-child(4) {
+    grid-column: 1/-1;
+    grid-row: 3;
+  }
+  .points-table td:nth-child(4):before {
+    display: none;
+  }
+  .points-table td:last-child {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: start;
+    text-align: right;
+  }
+  .points-table .row-actions button {
+    margin-top: 0;
+  }
+  .point-identity {
+    display: flex;
+    gap: 12px;
+    max-width: 270px;
+    align-items: center;
+  }
+  .point-label {
+    margin: 0;
+    white-space: nowrap;
+  }
+  .point-identity input {
+    width: 85px;
+  }
+  .point-detail {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .point-detail details {
+    margin: 0;
+    font-size: 12px;
+  }
+}
+@media (max-width: 600px) {
+  .topbar {
+    min-height: 55px;
+  }
+  .file-switcher > label {
+    flex-basis: 100%;
+  }
+  .file-switcher button {
+    flex: 1;
+    font-size: 12px;
+  }
+  .file-name {
+    flex-basis: 65%;
+  }
+  .file-title > .save-state {
+    font-size: 11px;
+  }
+  .points-table tr {
+    grid-template-columns: 1fr;
+    gap: 16px;
+    padding: 15px;
+  }
+  .points-table td:first-child {
+    grid-column: 1;
+    grid-row: 1;
+    padding-right: 65px;
+  }
+  .points-table td:last-child {
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: end;
+  }
+  .points-table td:nth-child(2) {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .points-table td:nth-child(3) {
+    grid-column: 1;
+    grid-row: 3;
+  }
+  .points-table td:nth-child(4) {
+    grid-column: 1;
+    grid-row: 4;
+  }
+  .point-identity {
+    display: block;
+  }
+  .point-label {
+    margin-bottom: 7px;
+  }
+  .point-identity input {
+    width: 90px;
+    min-height: 40px;
+  }
+  .coordinate-blocks {
+    gap: 7px;
+  }
+  .points-table .coordinate-blocks input {
+    font-size: 16px;
+    padding: 10px 4px;
+    min-height: 46px;
+  }
+  .coordinate-fields output {
+    font-size: 16px;
+  }
+  .file-actions {
+    gap: 8px;
+  }
+  .file-actions > * {
+    font-size: 13px;
+  }
+  .capture-actions {
+    flex-wrap: wrap;
+  }
+  .capture-actions > * {
+    min-width: 85px;
+  }
+}

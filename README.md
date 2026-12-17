@@ -6,13 +6,13 @@ Aplicación para iPhone, iPad y ordenador: fotografías de coordenadas, entrada 
 
 ## Uso
 
-1. Crea un archivo o abre uno desde **Mis archivos**. El nombre, los puntos y las fotos se guardan automáticamente en este navegador; también tienes **Guardar**.
+1. Crea un archivo o ábrelo con un toque en las pestañas visibles de **Mis archivos**. No hay un menú intermedio. El nombre, los puntos y las fotos se guardan automáticamente en este navegador; también tienes **Guardar**.
 2. Usa **Hacer foto** o **Subir fotos**. Cada foto se guarda y entra automáticamente en la cola de OCR. Puedes seguir tomando fotos, editar puntos o cambiar de archivo mientras se analiza.
-3. Edita directamente la tabla de puntos. En móvil vertical cada punto muestra sus coordenadas una debajo de otra; en pantallas más anchas aparecen en columnas. **Añadir punto** crea una fila manual.
+3. Edita las fichas de puntos: cada coordenada tiene tres campos (**grados, minutos y decimales de minuto**) y un selector **Norte/Sur** o **Este/Oeste**. No son grados/minutos/segundos. La coordenada completa aparece debajo, sin recortes; no hay que teclear símbolos. En móvil vertical las coordenadas aparecen una debajo de otra; en horizontal se colocan en columnas. **Añadir punto** usa los mismos campos. Los nombres de las fotos no aparecen en los puntos y los botones usan un tema neutro.
 4. **Exportar GPX** descarga el archivo y **Compartir** abre el selector del sistema si admite archivos. No hay validación manual obligatoria. Solo bloquean la exportación las coordenadas inválidas y los números WP repetidos. Los puntos sin número se llaman «Punto 1», «Punto 2»… sin inventar una numeración WP.
 5. **Importar GPX** crea un archivo nuevo con sus waypoints y nombres. No mezcla ni sobrescribe el archivo abierto. Las rutas y tracks no se convierten en puntos.
 
-Desde **Mis archivos** puedes abrir y eliminar archivos. Eliminar un archivo elimina sus fotos y puntos. Desde **Fotos** puedes guardar una imagen en Archivos, reanalizarla o eliminarla. Eliminar una foto conserva los puntos ya detectados. También puedes eliminar puntos individuales. No hay exportación ni recuperación JSON.
+Los archivos se abren desde sus pestañas y **Eliminar archivo** actúa sobre el archivo abierto. Eliminar un archivo elimina sus fotos y puntos. Desde **Fotos** puedes guardar una imagen en Archivos, reanalizarla o eliminarla. Eliminar una foto conserva los puntos ya detectados. También puedes eliminar puntos individuales. No hay exportación ni recuperación JSON.
 
 Las fotos no se muestran en la interfaz ni hay controles de ampliación. Los detalles del OCR muestran el texto leído. El reconocimiento puede equivocarse u omitir bloques: compara las coordenadas con el roadbook cuando lo necesites. La confianza del motor no es una garantía de corrección.
 
@@ -20,7 +20,11 @@ Las fotos no se muestran en la interfaz ni hay controles de ampliación. Los det
 
 El modo predeterminado usa Tesseract.js con datos locales. No necesita clave API ni envía fotos a proveedores. Antes del primer análisis prepara y verifica automáticamente los archivos del motor, igual que el botón **Preparar OCR sin conexión**. El botón permite descargarlo antes de salir; no selecciona otro modelo ni mejora por sí mismo la lectura.
 
-El reconocimiento combina una lectura de página completa, enderezado, ampliación, zonas solapadas y varias versiones de contraste. Prioriza recuperar texto legible aunque tarde más. No sustituye caracteres dudosos ni completa dígitos. Los números de nota del roadbook no se convierten en números de waypoint. Si no puede leer el número, deja el campo vacío.
+El reconocimiento combina una lectura de página completa, enderezado, ampliación, zonas solapadas y varias versiones de contraste. Prioriza recuperar texto legible aunque tarde más. No sustituye caracteres dudosos ni completa dígitos.
+
+Para roadbooks como el ejemplo, busca el círculo del waypoint junto a cada bloque de coordenadas, lee dos recortes de su interior y compara sus lecturas del número. Debe haber lecturas suficientes coincidentes de recortes distintos y ninguna lectura fuerte contradictoria. La posición, el contorno y la asociación deben ser inequívocos. Los números de nota de otra columna, kilómetros y rumbos no se usan como sustitutos. No se completa la secuencia: sin círculo o sin una lectura suficiente, el campo queda vacío. Un número detectado sigue siendo editable. Otros diseños de roadbook pueden necesitar entrada manual.
+
+Al reanalizar una foto, un número detectado puede completar un único punto existente que tuviera ese campo vacío. Un número manual diferente se conserva: no se sobrescribe automáticamente.
 
 Las fotos se procesan una a una para limitar el uso de memoria, mientras la carga de nuevas fotos continúa. Los errores se guardan junto a su foto y no bloquean la siguiente. La cola persiste: si cierras la app durante un análisis, se vuelve a intentar al abrirla. Mantén la aplicación abierta para terminar: iOS puede suspenderla en segundo plano.
 
