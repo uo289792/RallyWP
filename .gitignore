@@ -13,6 +13,7 @@ local.properties
 *.jks
 *.keystore
 .idea/
+apps/android-receiver/app/src/main/assets/web/
 .DS_Store
 *.zip
 !gradle-wrapper.jar
