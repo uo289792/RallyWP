@@ -60,6 +60,14 @@ La API se factura aparte de ChatGPT. No se han ejecutado llamadas de pago durant
 
 ## Usar en iPhone/iPad y desplegar
 
+### GitHub Pages
+
+Está preparado el workflow manual **Publicar web en GitHub Pages**. GitHub Free requiere un repositorio público; mantener el repositorio privado requiere un plan compatible. No se cambia la visibilidad automáticamente.
+
+Cuando Pages esté disponible, selecciona **Settings → Pages → Source: GitHub Actions**, y ejecuta **Actions → Publicar web en GitHub Pages → Run workflow**. El workflow valida y publica solo `apps/web/dist`, con OCR local; no publica el servidor opcional ni configura OpenAI. La dirección prevista para este repositorio es `https://uo289792.github.io/RallyWP/`, pero no está operativa hasta completar la publicación. Las rutas relativas del motor, manifiesto y Service Worker admiten la subcarpeta `/RallyWP/`.
+
+La web de Pages es pública aunque el repositorio de origen sea privado. Las fotos y los puntos introducidos en la aplicación se quedan en el navegador; no se incluyen en el despliegue. En Safari, abre la URL publicada, usa **Compartir → Añadir a pantalla de inicio** y pulsa **Preparar OCR para usar sin conexión** antes de salir.
+
 Publica la web en un origen **HTTPS** para cámara, compartir archivos, instalación y caché offline. El modo gratuito puede alojarse como sitio estático: el resultado de `apps/web/dist` contiene los archivos web y el motor OCR; no necesita servidor de IA. `localhost` en el teléfono se refiere al propio teléfono, no al ordenador.
 
 Para el servidor opcional, se incluye Dockerfile. Configura secretos en el alojamiento, no en GitHub ni en el navegador:
