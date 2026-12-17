@@ -1,0 +1,86 @@
+[
+  {
+    "protocolVersion": 1,
+    "type": "WAYPOINT_UPSERT",
+    "messageId": "etapa-1:WP35:r1",
+    "waypoint": {
+      "id": "etapa-1:WP35",
+      "stageId": "etapa-1",
+      "number": 35,
+      "name": "WP35",
+      "latitude": 30.716450000000002,
+      "longitude": -4.354866666666667,
+      "originalCoordinates": {
+        "lat": {
+          "degrees": 30,
+          "minutes": "42987",
+          "hemisphere": "N"
+        },
+        "lon": {
+          "degrees": 4,
+          "minutes": "21292",
+          "hemisphere": "W"
+        }
+      },
+      "revision": 1,
+      "createdAt": "2026-12-17T12:00:00.000Z",
+      "updatedAt": "2026-12-17T12:00:00.000Z"
+    }
+  },
+  {
+    "protocolVersion": 1,
+    "type": "WAYPOINT_UPSERT",
+    "messageId": "etapa-1:WP36:r1",
+    "waypoint": {
+      "id": "etapa-1:WP36",
+      "stageId": "etapa-1",
+      "number": 36,
+      "name": "WP36",
+      "latitude": 30.71655,
+      "longitude": -4.3251,
+      "originalCoordinates": {
+        "lat": {
+          "degrees": 30,
+          "minutes": "42993",
+          "hemisphere": "N"
+        },
+        "lon": {
+          "degrees": 4,
+          "minutes": "19506",
+          "hemisphere": "W"
+        }
+      },
+      "revision": 1,
+      "createdAt": "2026-12-17T12:00:00.000Z",
+      "updatedAt": "2026-12-17T12:00:00.000Z"
+    }
+  },
+  {
+    "protocolVersion": 1,
+    "type": "WAYPOINT_UPSERT",
+    "messageId": "etapa-1:WP37:r1",
+    "waypoint": {
+      "id": "etapa-1:WP37",
+      "stageId": "etapa-1",
+      "number": 37,
+      "name": "WP37",
+      "latitude": 30.725583333333333,
+      "longitude": -4.297266666666666,
+      "originalCoordinates": {
+        "lat": {
+          "degrees": 30,
+          "minutes": "43535",
+          "hemisphere": "N"
+        },
+        "lon": {
+          "degrees": 4,
+          "minutes": "17836",
+          "hemisphere": "W"
+        }
+      },
+      "revision": 1,
+      "createdAt": "2026-12-17T12:00:00.000Z",
+      "updatedAt": "2026-12-17T12:00:00.000Z"
+    }
+  }
+]
