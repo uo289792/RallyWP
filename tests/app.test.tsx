@@ -11,6 +11,11 @@ import {
 } from "@testing-library/react";
 import { App } from "../apps/web/src/main";
 import { db } from "../apps/web/src/db";
+import { ensureLocalReady } from "../apps/web/src/offline";
+vi.mock("../apps/web/src/offline", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../apps/web/src/offline")>()),
+  ensureLocalReady: vi.fn(async () => {}),
+}));
 afterEach(async () => {
   cleanup();
   vi.unstubAllGlobals();
@@ -27,6 +32,10 @@ it("permite editar y exportar sin validaciones; los archivos aíslan sus puntos"
   render(<App />);
   const add = screen.getByRole("button", { name: "Añadir punto" });
   await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(() => expect(ensureLocalReady).toHaveBeenCalled());
+  expect(screen.queryByRole("button", { name: /Preparar OCR/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Fotos \(/ })).toBeNull();
+  expect(screen.getByRole("combobox", { name: "Abrir archivo" })).toBeTruthy();
   fireEvent.click(add);
   for (const [axis, values] of [
     ["Latitud", ["30", "42", "987"]],

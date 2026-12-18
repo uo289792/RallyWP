@@ -12,8 +12,10 @@ import { toGpx } from "@rallywp/gpx";
 import { db, type Photo, type Project } from "./db";
 import { download, preparePhoto } from "./media";
 import { parseGpx } from "./gpx-import";
-import { ScanQueue } from "./scan-queue";
+import { ScanQueue, type ScanOutcome } from "./scan-queue";
 import { CoordinateFields } from "./coordinate-fields";
+import { ensureLocalReady } from "./offline";
+import { startAutomaticUpdates } from "./automatic-updates";
 import "./styles.css";
 
 const safeName = (s: string) =>
@@ -25,7 +27,7 @@ const pointOrder = (a: Draft, b: Draft) => {
   return (a.order ?? 0) - (b.order ?? 0);
 };
 type DeleteTarget = {
-  type: "project" | "photo" | "point";
+  type: "project" | "point";
   id: string;
   name: string;
 };
@@ -41,21 +43,31 @@ export function App() {
   const [saving, setSaving] = useState(0);
   const [progress, setProgress] = useState<Record<string, string>>({});
   const [uploads, setUploads] = useState(0);
-  const [showPhotos, setShowPhotos] = useState(false);
+  const [lastScan, setLastScan] = useState<ScanOutcome>();
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget>();
   const [engine, setEngine] = useState<"local" | "openai">("local");
   const [remoteAvailable, setRemoteAvailable] = useState(false);
   const [offline, setOffline] = useState(!navigator.onLine);
-  const [offlineBusy, setOfflineBusy] = useState(false);
-  const [updateReady, setUpdateReady] = useState<ServiceWorkerRegistration>();
+  const [localState, setLocalState] = useState<
+    "preparing" | "ready" | "unavailable"
+  >("preparing");
+  const [preparationProgress, setPreparationProgress] = useState("");
+  const [updatePending, setUpdatePending] = useState(false);
+  const [tasks, setTasks] = useState(0);
+  const busy = useRef(true);
   const writes = useRef(Promise.resolve());
+  const pendingWrites = useRef<Array<() => Promise<unknown>>>([]);
   const queue = useRef<ScanQueue>();
   if (!queue.current)
-    queue.current = new ScanQueue(undefined, (id, text) =>
-      setProgress((p) => ({ ...p, [id]: text })),
+    queue.current = new ScanQueue(
+      undefined,
+      (id, text) => setProgress((p) => ({ ...p, [id]: text })),
+      setLastScan,
     );
 
-  const photos = allPhotos.filter((p) => p.projectId === active);
+  const failedPhotos = allPhotos.filter(
+    (p) => p.projectId === active && p.state === "error",
+  );
   const points = allPoints
     .filter((p) => p.projectId === active)
     .sort(pointOrder);
@@ -65,11 +77,26 @@ export function App() {
     (p) => p.state === "pending" || p.state === "analyzing",
   );
   const currentPhoto = allPhotos.find((p) => p.state === "analyzing");
+  busy.current =
+    !ready ||
+    saving > 0 ||
+    pendingWrites.current.length > 0 ||
+    uploads > 0 ||
+    queued.length > 0 ||
+    tasks > 0 ||
+    localState === "preparing" ||
+    !!deleteTarget;
 
   function persist(action: () => Promise<unknown>) {
+    pendingWrites.current.push(action);
     setSaving((n) => n + 1);
     writes.current = writes.current
-      .then(action)
+      .then(async () => {
+        while (pendingWrites.current.length) {
+          await pendingWrites.current[0]();
+          pendingWrites.current.shift();
+        }
+      })
       .then(
         () => {},
         (e) => setError(`No se pudo guardar: ${(e as Error).message}`),
@@ -79,10 +106,13 @@ export function App() {
   }
   async function attempt(action: () => Promise<void>) {
     setError("");
+    setTasks((n) => n + 1);
     try {
       await action();
     } catch (e) {
       setError((e as Error).message);
+    } finally {
+      setTasks((n) => n - 1);
     }
   }
   function selectProject(p: Project) {
@@ -127,19 +157,6 @@ export function App() {
     const network = () => setOffline(!navigator.onLine);
     window.addEventListener("online", network);
     window.addEventListener("offline", network);
-    if ("serviceWorker" in navigator && import.meta.env.PROD)
-      void navigator.serviceWorker
-        .register("./sw.js")
-        .then((reg) => {
-          if (reg.waiting) setUpdateReady(reg);
-          reg.addEventListener("updatefound", () =>
-            reg.installing?.addEventListener("statechange", () => {
-              if (reg.waiting && navigator.serviceWorker.controller)
-                setUpdateReady(reg);
-            }),
-          );
-        })
-        .catch(() => {});
     return () => {
       disposed = true;
       subscription.unsubscribe();
@@ -148,6 +165,63 @@ export function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!ready) return;
+    let disposed = false,
+      retry: ReturnType<typeof setTimeout> | undefined;
+    const prepare = async () => {
+      setLocalState("preparing");
+      try {
+        await ensureLocalReady((text) => {
+          if (!disposed) setPreparationProgress(text);
+        });
+        if (disposed) return;
+        setLocalState("ready");
+        await db.photos
+          .where("state")
+          .equals("error")
+          .filter((p) => !!p.retryWhenReady)
+          .modify({
+            state: "pending",
+            retryWhenReady: false,
+            error: undefined,
+          });
+        void queue.current!.kick();
+      } catch {
+        if (!disposed) {
+          setLocalState("unavailable");
+          retry = setTimeout(() => void prepare(), 60000);
+        }
+      }
+    };
+    const online = () => {
+      clearTimeout(retry);
+      void prepare();
+    };
+    window.addEventListener("online", online);
+    void prepare();
+    return () => {
+      disposed = true;
+      clearTimeout(retry);
+      window.removeEventListener("online", online);
+    };
+  }, [ready]);
+  useEffect(() => {
+    if (!import.meta.env.PROD) return;
+    return startAutomaticUpdates({
+      busy: () => busy.current,
+      flush: () => writes.current,
+      pending: setUpdatePending,
+    });
+  }, []);
+  async function retryFailed() {
+    await db.photos
+      .where("projectId")
+      .equals(active)
+      .filter((p) => p.state === "error")
+      .modify({ state: "pending", error: undefined, retryWhenReady: false });
+    void queue.current!.kick();
+  }
   function edit(
     p: Draft,
     patch: Partial<
@@ -175,6 +249,11 @@ export function App() {
   }
   async function save() {
     await writes.current;
+    if (pendingWrites.current.length) await persist(async () => {});
+    if (pendingWrites.current.length)
+      throw new Error(
+        "Quedan cambios sin guardar. Comprueba el espacio disponible y vuelve a guardar.",
+      );
     setNotice("Archivo guardado en este dispositivo.");
   }
   async function newFile() {
@@ -233,6 +312,8 @@ export function App() {
   }
   async function exportFile(share = false) {
     await writes.current;
+    if (pendingWrites.current.length)
+      throw new Error("Guarda los cambios pendientes antes de exportar.");
     const current = (
       await db.points.where("projectId").equals(active).toArray()
     ).sort(pointOrder);
@@ -256,7 +337,6 @@ export function App() {
     await writes.current;
     const target = deleteTarget;
     if (target.type === "point") await db.points.delete(target.id);
-    if (target.type === "photo") await db.deletePhoto(target.id);
     if (target.type === "project") {
       await db.deleteProject(target.id);
       if (active === target.id) {
@@ -268,20 +348,28 @@ export function App() {
     }
     setDeleteTarget(undefined);
   }
-  async function prepareOffline() {
-    setOfflineBusy(true);
-    try {
-      await (await import("./local-ocr")).prepareOffline(setNotice);
-    } finally {
-      setOfflineBusy(false);
-    }
-  }
   return (
     <>
       <header className="topbar">
-        <strong>RallyWP</strong>
+        <div className="brand">
+          <span className="brand-mark" aria-hidden="true">
+            R
+          </span>
+          <strong>RallyWP</strong>
+        </div>
         <span className="connection">
-          {offline ? "Sin conexión" : "Guardado local"}
+          <span
+            className={
+              localState === "ready" ? "status-dot ready" : "status-dot"
+            }
+          />
+          {localState === "ready"
+            ? offline
+              ? "Sin conexión · OCR listo"
+              : "OCR local listo"
+            : localState === "preparing"
+              ? "Preparando OCR…"
+              : "Preparación pendiente"}
         </span>
       </header>
       <main>
@@ -301,44 +389,32 @@ export function App() {
             </button>
           </div>
         )}
-        {updateReady && (
-          <div className="message">
-            Hay una nueva versión.
-            <button
-              onClick={() =>
-                void attempt(async () => {
-                  await writes.current;
-                  navigator.serviceWorker.addEventListener(
-                    "controllerchange",
-                    () => location.reload(),
-                    { once: true },
-                  );
-                  updateReady.waiting?.postMessage("ACTIVATE_UPDATE");
-                })
-              }
-            >
-              Guardar y actualizar
-            </button>
+        {updatePending && (
+          <div className="update-status" role="status">
+            Nueva versión disponible. Se aplicará automáticamente cuando
+            termines.
           </div>
         )}
         <section className="workspace" aria-label="Archivo abierto">
           <div className="file-switcher">
-            <div className="file-tabs-container">
-              <span>Mis archivos</span>
-              <nav className="file-tabs" aria-label="Archivos guardados">
+            <label className="file-picker">
+              <span>Archivo actual</span>
+              <select
+                aria-label="Abrir archivo"
+                value={active}
+                disabled={!ready}
+                onChange={(e) => {
+                  const p = projects.find((p) => p.id === e.target.value);
+                  if (p) selectProject(p);
+                }}
+              >
                 {projects.map((p) => (
-                  <button
-                    key={p.id}
-                    aria-current={p.id === active ? "page" : undefined}
-                    className={p.id === active ? "is-active" : ""}
-                    title={p.name}
-                    onClick={() => selectProject(p)}
-                  >
+                  <option key={p.id} value={p.id}>
                     {p.name}
-                  </button>
+                  </option>
                 ))}
-              </nav>
-            </div>
+              </select>
+            </label>
             <button onClick={() => void attempt(newFile)} disabled={!ready}>
               Nuevo archivo
             </button>
@@ -395,9 +471,10 @@ export function App() {
             </button>
             <button
               disabled={!included.length || !!invalid.length || !!saving}
+              title="Enviar el GPX o guardarlo con el menú del dispositivo"
               onClick={() => void attempt(() => exportFile(true))}
             >
-              Compartir
+              Compartir GPX
             </button>
           </div>
         </section>
@@ -443,9 +520,53 @@ export function App() {
             </button>
           </div>
           <p>
-            Las fotos se guardan y se analizan automáticamente. Puedes subir más
-            mientras continúa el análisis.
+            Añade fotos o introduce puntos a mano. El análisis empieza
+            automáticamente.
           </p>
+          {lastScan?.projectId === active && (
+            <div className="scan-result" role="status">
+              {lastScan.added} puntos añadidos · {lastScan.matched} ya
+              existentes
+              {lastScan.conflicts > 0
+                ? ` · ${lastScan.conflicts} números en conflicto`
+                : ""}
+            </div>
+          )}
+          {localState === "preparing" && (
+            <div className="preparation" role="status">
+              <span className="spinner" />
+              <div>
+                <strong>Preparando el reconocimiento sin conexión</strong>
+                <small>
+                  {preparationProgress ||
+                    "Descargando y comprobando el motor local…"}
+                </small>
+              </div>
+            </div>
+          )}
+          {localState === "unavailable" && (
+            <p className="inline-error">
+              La preparación necesita conexión. Se reintentará automáticamente;
+              puedes seguir introduciendo puntos a mano.
+            </p>
+          )}
+          {failedPhotos.length > 0 && (
+            <div className="scan-error" role="alert">
+              <div>
+                <strong>
+                  {failedPhotos.length} análisis pendiente
+                  {failedPhotos.length === 1 ? "" : "s"} de reintento
+                </strong>
+                <small>
+                  {failedPhotos[0].error ||
+                    "No se pudo completar el reconocimiento."}
+                </small>
+              </div>
+              <button onClick={() => void attempt(retryFailed)}>
+                Reintentar análisis
+              </button>
+            </div>
+          )}
           {remoteAvailable && (
             <label className="engine">
               Reconocimiento
@@ -469,7 +590,7 @@ export function App() {
                 </strong>
                 <small>
                   {currentPhoto
-                    ? `${currentPhoto.name} · ${progress[currentPhoto.id] || "Analizando…"}`
+                    ? progress[currentPhoto.id] || "Analizando…"
                     : "Esperando el siguiente análisis…"}
                 </small>
                 <small>
@@ -485,12 +606,13 @@ export function App() {
             <h2>
               Puntos <span>{included.length}</span>
             </h2>
-            <button
-              onClick={() => setShowPhotos((v) => !v)}
-              aria-expanded={showPhotos}
-            >
-              Fotos ({photos.length})
-            </button>
+            <span className="points-summary">
+              {invalid.length > 0
+                ? `${invalid.length} por corregir`
+                : included.length > 0
+                  ? "Listos para exportar"
+                  : ""}
+            </span>
           </div>
           {invalid.length > 0 && (
             <p className="inline-error">
@@ -514,7 +636,6 @@ export function App() {
                   <th>Punto</th>
                   <th>Latitud</th>
                   <th>Longitud</th>
-                  <th>Observaciones</th>
                   <th>
                     <span className="sr-only">Acciones</span>
                   </th>
@@ -548,97 +669,11 @@ export function App() {
             número se exportan como «Punto 1», «Punto 2»…
           </p>
         </section>
-        {showPhotos && (
-          <section className="photos" aria-label="Fotos guardadas">
-            <div className="section-title">
-              <h2>Fotos guardadas</h2>
-              <small>{photos.length}</small>
-            </div>
-            {!photos.length ? (
-              <p>No hay fotos en este archivo.</p>
-            ) : (
-              photos.map((photo) => (
-                <article className="photo-row" key={photo.id}>
-                  <div>
-                    <strong>{photo.name}</strong>
-                    <small
-                      className={photo.state === "error" ? "inline-error" : ""}
-                    >
-                      {photo.state === "analyzing"
-                        ? progress[photo.id] || "Analizando…"
-                        : photo.state === "pending"
-                          ? "En cola"
-                          : photo.state === "error"
-                            ? photo.error || "No se pudo analizar"
-                            : `Analizada · ${points.filter((p) => p.evidence.some((e) => e.photoId === photo.id)).length} puntos asociados`}
-                    </small>
-                    {photo.state === "analyzed" &&
-                      photo.warnings.length > 0 && (
-                        <details>
-                          <summary>Detalles del OCR</summary>
-                          {photo.warnings.map((w, i) => (
-                            <p key={i}>{w}</p>
-                          ))}
-                        </details>
-                      )}
-                  </div>
-                  <div className="photo-actions">
-                    <button
-                      onClick={() =>
-                        download(
-                          photo.blob,
-                          `${safeName(photo.name.replace(/\.[^.]+$/, ""))}.${photo.blob.type === "image/png" ? "png" : "jpg"}`,
-                        )
-                      }
-                    >
-                      Guardar foto
-                    </button>
-                    <button
-                      disabled={
-                        photo.state === "pending" || photo.state === "analyzing"
-                      }
-                      onClick={() =>
-                        void attempt(async () => {
-                          await db.photos.update(photo.id, {
-                            state: "pending",
-                            error: undefined,
-                          });
-                          void queue.current!.kick();
-                        })
-                      }
-                    >
-                      {photo.state === "error"
-                        ? "Reintentar"
-                        : "Analizar otra vez"}
-                    </button>
-                    <button
-                      className="delete"
-                      onClick={() =>
-                        setDeleteTarget({
-                          type: "photo",
-                          id: photo.id,
-                          name: photo.name,
-                        })
-                      }
-                    >
-                      Eliminar foto
-                    </button>
-                  </div>
-                </article>
-              ))
-            )}
-          </section>
-        )}
         <footer>
-          <button
-            disabled={offlineBusy || queued.length > 0}
-            onClick={() => void attempt(prepareOffline)}
-          >
-            {offlineBusy ? "Preparando OCR…" : "Preparar OCR sin conexión"}
-          </button>
+          <span className="footer-badge">Procesamiento local</span>
           <p>
-            El OCR local es gratuito. Fotos y archivos se guardan en este
-            navegador. Exporta el GPX para conservar una copia fuera de la app.
+            Archivos guardados en este navegador. Exporta el GPX para conservar
+            una copia. Las actualizaciones se aplican automáticamente.
           </p>
         </footer>
       </main>
@@ -651,20 +686,13 @@ export function App() {
             className="modal"
           >
             <h2>
-              Eliminar{" "}
-              {deleteTarget.type === "project"
-                ? "archivo"
-                : deleteTarget.type === "photo"
-                  ? "foto"
-                  : "punto"}
+              Eliminar {deleteTarget.type === "project" ? "archivo" : "punto"}
             </h2>
             <p>
               ¿Eliminar «{deleteTarget.name}»?{" "}
               {deleteTarget.type === "project"
                 ? "Se eliminarán también sus puntos y fotos."
-                : deleteTarget.type === "photo"
-                  ? "Los puntos ya detectados se conservarán."
-                  : ""}
+                : ""}
             </p>
             <div className="dialog-actions">
               <button autoFocus onClick={() => setDeleteTarget(undefined)}>
@@ -731,18 +759,19 @@ function PointRow({
     <tr className={p.excluded ? "excluded" : errors.length ? "invalid" : ""}>
       <td data-label="Punto">
         <div className="point-identity">
-          <span className="point-label">
-            {p.number !== null ? `WP${p.number}` : `Punto ${index + 1}`}
-          </span>
-          <input
-            aria-label={`Número del punto ${index + 1}`}
-            type="number"
-            min="1"
-            max="99999"
-            placeholder="Nº WP"
-            value={values.number}
-            onChange={(e) => change("number", e.target.value)}
-          />
+          <span className="row-order">Punto {index + 1}</span>
+          <label className="waypoint-number">
+            Número WP
+            <input
+              aria-label={`Número del punto ${index + 1}`}
+              type="number"
+              min="1"
+              max="99999"
+              placeholder="Nº WP"
+              value={values.number}
+              onChange={(e) => change("number", e.target.value)}
+            />
+          </label>
         </div>
         {values.name && (
           <input
@@ -751,6 +780,27 @@ function PointRow({
             onChange={(e) => change("name", e.target.value)}
           />
         )}
+        <div className="point-detail">
+          {errors.length > 0 && (
+            <small className="inline-error">{errors.join(". ")}</small>
+          )}
+          {p.issues.length > 0 && (
+            <details>
+              <summary>Lectura OCR</summary>
+              <p>{p.evidence.map((e) => e.rawText).join(" · ")}</p>
+              <p>
+                {p.issues
+                  .filter((s) => !s.startsWith("OCR local: asigna"))
+                  .join(" ")}
+              </p>
+            </details>
+          )}
+          {p.excluded && (
+            <button onClick={() => edit(p, { excluded: false })}>
+              Incluir en GPX
+            </button>
+          )}
+        </div>
       </td>
       <td data-label="Latitud">
         <CoordinateFields
@@ -767,27 +817,6 @@ function PointRow({
           value={values.lon}
           onChange={(value) => change("lon", value)}
         />
-      </td>
-      <td data-label="Detalle" className="point-detail">
-        {errors.length > 0 && (
-          <small className="inline-error">{errors.join(". ")}</small>
-        )}
-        {p.issues.length > 0 && (
-          <details>
-            <summary>Lectura OCR</summary>
-            <p>{p.evidence.map((e) => e.rawText).join(" · ")}</p>
-            <p>
-              {p.issues
-                .filter((s) => !s.startsWith("OCR local: asigna"))
-                .join(" ")}
-            </p>
-          </details>
-        )}
-        {p.excluded && (
-          <button onClick={() => edit(p, { excluded: false })}>
-            Incluir en GPX
-          </button>
-        )}
       </td>
       <td className="row-actions">
         <button

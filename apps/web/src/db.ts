@@ -16,6 +16,7 @@ export interface Photo {
   warnings: string[];
   engine?: "local" | "openai";
   error?: string;
+  retryWhenReady?: boolean;
 }
 export class RallyDb extends Dexie {
   points!: Table<Draft, string>;

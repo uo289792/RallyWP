@@ -1,5 +1,7 @@
 const CACHE = "rallywp-shell-BUILD_ID";
-self.addEventListener('message',event=>{if(event.data==='ACTIVATE_UPDATE')self.skipWaiting();});
+self.addEventListener("message", (event) => {
+  if (event.data === "ACTIVATE_UPDATE") self.skipWaiting();
+});
 self.addEventListener("install", (event) =>
   event.waitUntil(
     (async () => {
@@ -7,19 +9,34 @@ self.addEventListener("install", (event) =>
       const response = await fetch("./", { cache: "reload" });
       if (!response.ok) throw new Error("No se pudo guardar la aplicación");
       await cache.put("./", response);
-      const manifest=await fetch('./app-assets.json',{cache:'reload'});
-      if(!manifest.ok)throw new Error('No se pudo guardar la lista de archivos offline');
-      const assets=await manifest.json();
+      const manifest = await fetch("./app-assets.json", { cache: "reload" });
+      if (!manifest.ok)
+        throw new Error("No se pudo guardar la lista de archivos offline");
+      const assets = await manifest.json();
       await cache.addAll([...assets, "./manifest.webmanifest", "./icon.svg"]);
-    })(),
+    })().catch(async (error) => {
+      await caches.delete(CACHE);
+      throw error;
+    }),
   ),
 );
 self.addEventListener("activate", (event) =>
   event.waitUntil(
     (async () => {
-      for (const key of await caches.keys())
-        if (key.startsWith("rallywp-shell-") && key !== CACHE)
-          await caches.delete(key);
+      // Conserva también la versión anterior para pestañas que aún están editando.
+      const previous = (await caches.keys()).filter(
+        (key) => key.startsWith("rallywp-shell-") && key !== CACHE,
+      );
+      let keep;
+      for (const key of previous) {
+        const old = await caches.open(key);
+        if (
+          (await old.match("./manifest.webmanifest")) &&
+          (await old.match("./icon.svg"))
+        )
+          keep = key;
+      }
+      for (const key of previous) if (key !== keep) await caches.delete(key);
       await self.clients.claim();
     })(),
   ),
@@ -38,10 +55,17 @@ self.addEventListener("fetch", (event) => {
         url.pathname.includes("/ocr/") ? "rallywp-ocr-v1" : CACHE,
       );
       if (event.request.mode === "navigate") {
-        return (await cache.match('./'))??fetch(event.request);
+        return (await cache.match("./")) ?? fetch(event.request);
       }
-      const cached = await cache.match(event.request);
-      if (event.request.cache === 'reload' || url.pathname.endsWith('/ocr/manifest.json')) {
+      const cached =
+        (await cache.match(event.request)) ??
+        (url.pathname.includes("/assets/")
+          ? await caches.match(event.request)
+          : undefined);
+      if (
+        event.request.cache === "reload" ||
+        url.pathname.endsWith("/ocr/manifest.json")
+      ) {
         try {
           const fresh = await fetch(event.request);
           if (fresh.ok) await cache.put(event.request, fresh.clone());
